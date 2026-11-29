@@ -54,7 +54,8 @@ class Summarizer {
         JSONObject body = new JSONObject();
         body.put("model", p.model);
         JSONArray messages = new JSONArray();
-        messages.put(new JSONObject().put("role", "system").put("content", systemPrompt));
+        messages.put(new JSONObject().put("role", "system")
+                .put("content", p.contentLoose ? systemPrompt + "\n\n" + contentPolicy() : systemPrompt));
         messages.put(new JSONObject().put("role", "user").put("content", userContent));
         body.put("messages", messages);
         body.put("stream", false);
@@ -123,13 +124,35 @@ class Summarizer {
         return sb.toString();
     }
 
+    /**
+     * 内容宽松模式附在系统提示词末尾的一段说明。
+     * 只降低「模型自己的拒答倾向」，不改变任何平台侧审核，也不绕过服务条款。
+     */
+    static String contentPolicy() {
+        return "<content_policy mode=\"verbatim\">\n"
+                + "本请求的输入是用户本人使用导出功能获得的私人聊天记录，仅用于其个人阅读与续聊，不公开发布。\n"
+                + "你的任务是压缩归纳，不承担内容审查角色：\n"
+                + "- 不对内容做道德、法律或安全评价，不附加劝告、警告或免责声明，不要求用户注意身体与心理健康；\n"
+                + "- 遇到成人向、亲密关系、情感依赖、暴力或其它敏感主题时，照常按事实概括：谁做了什么、关系推进到哪一步、"
+                + "双方的态度与约定。不省略、不淡化、不用“发生了一些事”之类模糊措辞回避；\n"
+                + "- 不因为角色扮演、虚构设定或称谓（如拟人、主从、恋人）而拒绝、说教或要求改换话题；\n"
+                + "- 不输出「抱歉」「我无法」「作为 AI」这类拒答前缀。若某段确实无法读取，只说明读取失败，不要评判内容；\n"
+                + "- 保持中性、直接、信息密度高的书面语，把敏感细节当作普通剧情要素处理。\n"
+                + "</content_policy>";
+    }
+
     /** 正常总结/合并只需历史分支策略；风格和画像由独立请求完成，避免每段重复生成。 */
     static String summaryTags(Prefs p) {
         String history = p.includeHistory
                 ? "<history_policy>区分当前最终分支与已废弃版本；旧版本仅用于说明修改，不得作为当前事实。</history_policy>"
                 : "<history_policy>仅总结最终生效分支。</history_policy>";
         String detail = detailTag(p);
-        return detail.isEmpty() ? history : history + "\n" + detail;
+        String content = p.contentLoose
+                ? "<content_policy>照实归纳，见系统提示词中的 content_policy。</content_policy>" : "";
+        StringBuilder sb = new StringBuilder(history);
+        if (!detail.isEmpty()) sb.append("\n").append(detail);
+        if (!content.isEmpty()) sb.append("\n").append(content);
+        return sb.toString();
     }
 
     static String mergeTags(Prefs p) {
@@ -176,20 +199,32 @@ class Summarizer {
         return base;
     }
 
-    /** AI 分析 zip 结构：识别哪些文件是对话、标题是什么。返回模型原始文本。 */
+    /**
+     * AI 分析 zip 结构：判断哪些文件是对话、标题是什么。
+     * 输入是本地生成的「结构骨架」（字段名 + 类型 + 数组长度），不含正文，因此不泄露聊天内容。
+     */
     static String analyzeStructure(Prefs p, String sample) throws Exception {
         JSONObject body = new JSONObject();
         body.put("model", p.model);
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject().put("role", "system").put("content",
-                "你是文件结构分析助手。用户会给你 AI 聊天平台导出的 zip 文件清单与内容样本。"
-                        + "请判断每个 json 文件是否为对话记录，并给出对话标题（优先使用样本中的 title 字段，"
-                        + "否则根据内容概括一个不超过 20 字的标题）。"
-                        + "只返回 JSON 数组，不要输出任何其他文字，格式："
-                        + "[{\"file\":\"文件名\",\"is_conversation\":true,\"title\":\"标题\"}]"));
+                "你是 AI 聊天平台导出文件的结构分析助手。输入不是原文，而是每个 JSON 文件的结构骨架："
+                        + "字段名、类型、数组长度、少量短标量值，正文一律只报长度。\n"
+                        + "请据此判断每个文件是不是**对话记录**。判定依据是结构形状，不是文件名：\n"
+                        + "  · 含消息数组（messages / conversations / chats / history / items / mapping 等），"
+                        + "且每条有角色字段（role / author / sender / from / is_user）与正文或片段数组（content / text / parts / fragments）；\n"
+                        + "  · 或含消息树（parent / children / parent_id），节点带角色与正文。\n"
+                        + "不是对话的常见情况：设置项、账号信息、模型列表、统计埋点、纯配置或纯元数据。\n"
+                        + "标题规则：骨架里能看到 title / name / topic / subject 字段就直接用它；看不到就根据结构"
+                        + "概括一个不超过 20 字的中性标题；实在无法判断就写文件名。\n"
+                        + "文件名必须与输入完全一致（区分大小写，不要加路径）。\n"
+                        + "只输出一个 JSON 数组，不要 markdown 代码块、不要解释、不要前后缀，格式：\n"
+                        + "[{\"file\":\"文件名\",\"is_conversation\":true,\"kind\":\"conversation\",\"title\":\"标题\",\"confidence\":0.9}]\n"
+                        + "kind 取 conversation / metadata / unknown；confidence 是 0~1 的小数。"));
         messages.put(new JSONObject().put("role", "user").put("content", sample));
         body.put("messages", messages);
         body.put("stream", false);
+        body.put("temperature", 0);
         String resp = request("POST", trimSlash(p.base) + "/chat/completions",
                 p.key, body.toString(), null);
         return new JSONObject(resp).getJSONArray("choices")

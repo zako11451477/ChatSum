@@ -285,7 +285,7 @@ public class MainActivity extends Activity {
                         uploadInfo.setText(zipName + L.t(" · 共 ") + list.size() + L.t(" 个对话"));
                         if (ZipParser.lastWarning != null) toast(ZipParser.lastWarning);
                         if (list.isEmpty()) {
-                            toast(L.t("zip 中没有找到对话文件，可尝试 AI 分析"));
+                            explainEmptyZip();
                         } else if (prefs.autoAiAnalyze && !prefs.key.trim().isEmpty()) {
                             aiAnalyze();
                         }
@@ -300,6 +300,39 @@ public class MainActivity extends Activity {
         } else if (requestCode == 4) {
             exportToFolder(uri);
         }
+    }
+
+    /**
+     * 一个对话都没解析出来时，分清三种情况再说，别只丢一句 toast：
+     * 压根没有 JSON（不是聊天备份）、有 JSON 但结构不认识（可以交给 AI）、文件太大被跳过。
+     */
+    private void explainEmptyZip() {
+        int json = ZipParser.lastJsonCount;
+        if (json == 0) {
+            Dlg.alert(this, L.t("这不像聊天记录"),
+                    L.t("压缩包里没有找到任何 JSON 文件。AI 聊天平台的导出一般是一个 ZIP，"
+                            + "里面装着 .json 的对话数据；如果你传的是图片、文档或者别的压缩包，就会是这个结果。\n\n"
+                            + "请回到导出页面重新下载一份，再上传那个 ZIP。"));
+            return;
+        }
+        if (ZipParser.pending.isEmpty()) {
+            Dlg.alert(this, L.t("没读出对话内容"),
+                    L.f("包里有 %d 个 JSON，但都超过了单个文件的大小上限，或者内容不是文本格式。\n\n"
+                            + "如果这份导出确实很大，可以试着只导出其中一部分再上传。", json));
+            return;
+        }
+        if (prefs.key.trim().isEmpty()) {
+            Dlg.alert(this, L.t("没认出这种格式"),
+                    L.f("包里有 %d 个 JSON，但没有一个符合已知的对话结构。\n\n"
+                            + "配好 API Key 后可以点「AI 分析」，让它按结构骨架再判断一次；"
+                            + "也有可能这份导出本来就不是聊天记录。", json));
+            return;
+        }
+        Dlg.confirm(this, L.t("没认出这种格式"),
+                L.f("包里有 %d 个 JSON，但没有一个符合已知的对话结构。\n\n"
+                        + "可以让 AI 只看字段结构再判断一次（不含正文）；如果它也说不是，"
+                        + "那就说明这份文件不是聊天记录。", json),
+                L.t("让 AI 分析"), this::aiAnalyze);
     }
 
     /** 一个对话一个 txt，批量写入用户选择的文件夹（原生 DocumentsContract）。 */
@@ -351,7 +384,7 @@ public class MainActivity extends Activity {
     // ---------------- AI 分析 zip 结构 ----------------
 
     private void aiAnalyze() {
-        if (convs.isEmpty()) {
+        if (convs.isEmpty() && ZipParser.pending.isEmpty()) {
             toast(L.t("请先上传 ZIP 文件"));
             return;
         }
@@ -365,12 +398,22 @@ public class MainActivity extends Activity {
         progressText.setText(L.t("AI 正在分析 zip 结构…"));
         new Thread(() -> {
             try {
+                // 发结构骨架而不是原文开头：JSON 的前 1200 字通常全是 id 和元数据，
+                // 骨架能直接看出「有没有消息数组、字段叫什么」，也顺带避免了把正文发出去。
                 StringBuilder sample = new StringBuilder();
                 for (ZipParser.Conv c : convs) {
-                    if (sample.length() > 14000) break;
-                    sample.append(L.t("文件：")).append(c.fileName)
-                            .append("（").append(ZipParser.fmtSize(c.size)).append("）\n内容样本：\n")
-                            .append(c.text, 0, Math.min(1200, c.text.length())).append("\n\n");
+                    if (sample.length() > 16000) break;
+                    sample.append(L.t("文件：")).append(c.fileName).append("\n")
+                            .append(L.t("大小：")).append(ZipParser.fmtSize(c.size)).append("\n")
+                            .append(L.t("本地判断：是对话\n结构骨架：\n"))
+                            .append(Inspector.skeleton(c.text, 700)).append("\n\n");
+                }
+                for (ZipParser.Pending pd : ZipParser.pending) {
+                    if (sample.length() > 22000) break;
+                    sample.append(L.t("文件：")).append(pd.fileName).append("\n")
+                            .append(L.t("大小：")).append(ZipParser.fmtSize(pd.size)).append("\n")
+                            .append(L.t("本地判断：未识别\n结构骨架：\n"))
+                            .append(Inspector.skeleton(pd.json, 700)).append("\n\n");
                 }
                 String resp = Summarizer.analyzeStructure(prefs, sample.toString());
                 int a = resp.indexOf('['), b = resp.lastIndexOf(']');
@@ -381,24 +424,80 @@ public class MainActivity extends Activity {
                     JSONObject o = arr.optJSONObject(i);
                     if (o != null) map.put(o.optString("file"), o);
                 }
+
+                // 1) 已识别的：按 AI 的结论剔除元数据、换成更好的标题
                 Iterator<ZipParser.Conv> it = convs.iterator();
                 while (it.hasNext()) {
                     ZipParser.Conv c = it.next();
                     JSONObject o = map.get(c.fileName);
                     if (o == null) continue;
-                    if (!o.optBoolean("is_conversation", true)) {
+                    String kind = o.optString("kind", "");
+                    boolean conv = o.has("is_conversation")
+                            ? o.optBoolean("is_conversation", true)
+                            : !"metadata".equals(kind);
+                    if (!conv) {
                         it.remove();
                     } else {
                         String t = o.optString("title").trim();
                         if (!t.isEmpty()) c.title = t;
                     }
                 }
+
+                // 2) 本地没认出来的：AI 说是对话，就再拆一次；拆不动就整份收下由总结时再试
+                int rescued = 0, unreadable = 0;
+                for (ZipParser.Pending pd : ZipParser.pending) {
+                    JSONObject o = map.get(pd.fileName);
+                    if (o == null || !o.optBoolean("is_conversation", false)) continue;
+                    java.util.List<Generic.Piece> pieces = Generic.split(pd.json, pd.fileName);
+                    if (!pieces.isEmpty()) {
+                        for (Generic.Piece pc : pieces) {
+                            ZipParser.Conv c = new ZipParser.Conv();
+                            c.fileName = pd.fileName;
+                            c.text = pc.json;
+                            try {
+                                c.size = pc.json.getBytes("UTF-8").length;
+                            } catch (Exception ignored) {
+                                c.size = pc.json.length();
+                            }
+                            String t = o.optString("title").trim();
+                            c.title = t.isEmpty()
+                                    ? (pc.title == null ? pd.fileName : pc.title) : t;
+                            convs.add(c);
+                            rescued++;
+                        }
+                    } else {
+                        String probe = ZipParser.extractDialogue(pd.json, 4000, false);
+                        if (probe == null || probe.trim().isEmpty()) {
+                            unreadable++;
+                            continue;
+                        }
+                        ZipParser.Conv c = new ZipParser.Conv();
+                        c.fileName = pd.fileName;
+                        c.text = pd.json;
+                        c.size = pd.size;
+                        String t = o.optString("title").trim();
+                        c.title = t.isEmpty() ? pd.fileName : t;
+                        convs.add(c);
+                        rescued++;
+                    }
+                }
+
+                final int fRescued = rescued, fUnreadable = unreadable;
                 runOnUiThread(() -> {
                     adapter.notifyDataSetChanged();
                     emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
                     aiBtn.setEnabled(true);
-                    progressText.setText(L.t("AI 分析完成，共识别 ") + convs.size() + L.t(" 个对话"));
-                    toast(L.t("AI 分析完成"));
+                    String msg = L.f("AI 分析完成，共 %d 个对话", convs.size());
+                    if (fRescued > 0) msg += L.f("，补回 %d 个", fRescued);
+                    if (fUnreadable > 0) msg += L.f("，%d 个认出来但读不出内容", fUnreadable);
+                    progressText.setText(msg);
+                    toast(msg);
+                    if (convs.isEmpty()) {
+                        Dlg.alert(MainActivity.this, L.t("这不像聊天记录"),
+                                L.t("ZIP 里的 JSON 没有对话结构：既没有消息数组，也没有带角色和正文的消息树。"
+                                        + "可能是账号设置、模型列表之类的导出，或者根本不是聊天平台的备份。\n\n"
+                                        + "换一个导出文件再试一次吧。"));
+                    }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -609,7 +708,8 @@ public class MainActivity extends Activity {
                 + "|" + prefs.includeHistory + "|" + prefs.segmentEnabled + "|" + prefs.segments
                 + "|" + prefs.perSegChars + "|" + prefs.mergeResults + "|" + prefs.totalChars
                 + "|" + prefs.effectivePrompt().hashCode()
-                + "|" + prefs.detailEnabled + "|" + (prefs.detailEnabled ? prefs.detail : -1);
+                + "|" + prefs.detailEnabled + "|" + (prefs.detailEnabled ? prefs.detail : -1)
+                + "|" + prefs.contentLoose;
     }
 
     /** 可选附加迁移信息；单项失败不影响已经完成的正文总结。 */

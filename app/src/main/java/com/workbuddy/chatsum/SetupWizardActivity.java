@@ -182,12 +182,9 @@ public class SetupWizardActivity extends Activity {
         }
         saveApi();
         if (!tested) {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle(L.t("还没测试成功"))
-                    .setMessage(L.t("现在完成也能用，但建议先点一次「测试连接」，确认 Key 和模型都对。要直接完成吗？"))
-                    .setPositiveButton(L.t("直接完成"), (d, w) -> finishWizard(true))
-                    .setNegativeButton(L.t("回去测试"), null)
-                    .show();
+            Dlg.confirm(this, L.t("还没测试成功"),
+                    L.t("现在完成也能用，但建议先点一次「测试连接」，确认 Key 和模型都对。要直接完成吗？"),
+                    L.t("直接完成"), () -> finishWizard(true));
             return;
         }
         finishWizard(true);

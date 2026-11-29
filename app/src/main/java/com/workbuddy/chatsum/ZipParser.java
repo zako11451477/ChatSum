@@ -42,9 +42,26 @@ class ZipParser {
     /** 最近一次解析的提示（超出体积上限、跳过异常条目等），供界面展示。 */
     static String lastWarning;
 
+    /**
+     * 没被本地规则认出来、但体积不大且形似 JSON 的文件。
+     * 只在整包一个对话都没识别到时保留，用于「让 AI 再看一眼」，避免误判成非聊天记录。
+     */
+    static class Pending {
+        String fileName;
+        String json;
+        long size;
+    }
+
+    static final ArrayList<Pending> pending = new ArrayList<>();
+
+    private static final int MAX_PENDING_FILES = 6;
+    private static final int MAX_PENDING_BYTES = 2 * 1024 * 1024;
+
     static ArrayList<Conv> parse(Context c, Uri uri) throws Exception {
         ArrayList<Conv> list = new ArrayList<>();
         lastWarning = null;
+        lastJsonCount = 0;
+        pending.clear();
         InputStream in = c.getContentResolver().openInputStream(uri);
         if (in == null) throw new Exception("无法打开文件");
         ZipInputStream zis = new ZipInputStream(in);
@@ -54,6 +71,7 @@ class ZipParser {
             String name = entry.getName();
             if (entry.isDirectory() || !name.toLowerCase(Locale.ROOT).endsWith(".json")) continue;
             String base = name.substring(name.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+            lastJsonCount++;
             // 非对话文件：DeepSeek 导出的元数据/索引
             if (base.equals("manifest.json") || base.equals("user.json")
                     || base.equals("chat_session_index.json")) continue;
@@ -83,21 +101,75 @@ class ZipParser {
             if (data.length == 0) continue;
 
             String text = new String(data, "UTF-8");
+            String baseName = name.substring(name.lastIndexOf('/') + 1);
+
             // 旧版导出：单个文件里打包多条会话（conversations.json 或其分片）
             if (base.startsWith("conversations") || text.trim().startsWith("[")) {
                 if (parseLegacyBag(text, list)) continue;
             }
-            if (!looksLikeConversation(text)) continue; // 跳过其它元数据 json
+
+            // 通用识别：只看「角色 + 正文」的形状，不认平台，能把一个文件拆成多个对话。
+            java.util.List<Generic.Piece> pieces = Generic.split(text, stripJsonSuffix(baseName));
+            if (!pieces.isEmpty()) {
+                for (Generic.Piece pc : pieces) {
+                    Conv conv = new Conv();
+                    conv.fileName = baseName;
+                    conv.text = pc.json;
+                    conv.size = pc.json.getBytes("UTF-8").length;
+                    conv.title = pc.title == null || pc.title.trim().isEmpty()
+                            ? stripJsonSuffix(baseName) : pc.title.trim();
+                    list.add(conv);
+                }
+                continue;
+            }
+
+            // 新版 DeepSeek 用 fragments 而不是 content，不属于通用形状，走原来的判断
+            if (!looksLikeConversation(text)) {
+                // 认不出来：留下骨架级候选，交给用户决定要不要让 AI 再看一眼
+                String head = text.trim();
+                if (pending.size() < MAX_PENDING_FILES && data.length <= MAX_PENDING_BYTES
+                        && (head.startsWith("{") || head.startsWith("["))) {
+                    Pending pd = new Pending();
+                    pd.fileName = baseName;
+                    pd.json = text;
+                    pd.size = data.length;
+                    pending.add(pd);
+                }
+                continue;
+            }
 
             Conv conv = new Conv();
-            conv.fileName = name.substring(name.lastIndexOf('/') + 1);
+            conv.fileName = baseName;
             conv.text = text;
             conv.size = data.length;
             conv.title = extractTitle(text, conv.fileName);
             list.add(conv);
         }
         zis.close();
+        dedupeTitles(list);
         return list;
+    }
+
+    /** 最近一次解析遇到的 json 文件数；用于区分「压缩包不对」和「格式不认识」。 */
+    static int lastJsonCount;
+
+    private static String stripJsonSuffix(String name) {
+        return name.replaceAll("(?i)\\.json$", "");
+    }
+
+    /** 同一平台常把多个对话叫同一个名字，加序号避免导出时互相覆盖。 */
+    private static void dedupeTitles(ArrayList<Conv> list) {
+        HashMap<String, Integer> seen = new HashMap<>();
+        for (Conv c : list) {
+            String key = c.title == null ? "" : c.title.trim();
+            Integer n = seen.get(key);
+            if (n == null) {
+                seen.put(key, 1);
+                continue;
+            }
+            seen.put(key, n + 1);
+            c.title = key + " (" + (n + 1) + ")";
+        }
     }
 
     /**
@@ -141,7 +213,7 @@ class ZipParser {
         }
     }
 
-    /** 判断 json 是否像对话：有 messages 数组、mapping 消息树，或能提取到 role/content 消息。 */
+    /** 判断 json 是否像对话：有 messages 数组、mapping 消息树，或能数出成对的消息。 */
     private static boolean looksLikeConversation(String json) {
         try {
             String t = json.trim();
@@ -149,7 +221,9 @@ class ZipParser {
                 JSONObject o = new JSONObject(t);
                 if (o.optJSONArray("messages") != null) return true;
                 if (o.optJSONObject("mapping") != null) return true;
+                if (o.optJSONArray("conversations") != null) return true;
             }
+            if (Generic.messageCount(json) >= 2) return true;
             String probe = extractDialogue(json, 4000);
             return probe.contains("用户：") || probe.contains("AI：");
         } catch (Exception e) {
@@ -190,6 +264,10 @@ class ZipParser {
 
         String legacy = extractLegacy(raw, maxChars, includeHistory);
         if (legacy != null && !legacy.isEmpty()) return legacy;
+
+        // 通用兜底：不认识的平台，只要字段形状对得上就能读
+        String generic = Generic.renderFromJson(raw, maxChars);
+        if (generic != null && !generic.isEmpty()) return generic;
 
         StringBuilder sb = new StringBuilder();
         try {

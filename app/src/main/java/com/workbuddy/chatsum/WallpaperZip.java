@@ -123,6 +123,27 @@ class WallpaperZip {
         }
     }
 
+    /** 解除导入：删掉壁纸包解出的所有图片，并回收当前壁纸副本。返回删掉的张数。 */
+    static int clearImports(Context c) {
+        File dir = dir(c);
+        int n = 0;
+        File[] fs = dir.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                if (f.isFile() && extOf(f.getName()) != null && f.delete()) n++;
+            }
+        }
+        // 当前壁纸是从包里复制出来的副本，一并清掉，避免留下孤儿文件
+        File wall = new File(c.getFilesDir(), "wall");
+        File[] actives = wall.listFiles();
+        if (actives != null) {
+            for (File f : actives) {
+                if (f.isFile() && f.getName().startsWith("active_")) f.delete();
+            }
+        }
+        return n;
+    }
+
     static String extOf(String name) {
         int i = name.lastIndexOf('.');
         if (i < 0) return null;

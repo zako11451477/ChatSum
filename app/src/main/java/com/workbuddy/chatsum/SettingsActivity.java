@@ -2,7 +2,6 @@ package com.workbuddy.chatsum;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -39,11 +38,28 @@ import java.io.InputStreamReader;
 /** 高级设置：API / Zip 解析 / 提示词 / 分段 / 字数 / 合并。 */
 public class SettingsActivity extends Activity {
 
+    /** 内容宽松模式的完整声明；同时用于开启确认与「查看声明」。 */
+    static final String LOOSE_NOTICE =
+            "先说清楚它管什么：这个开关只影响「模型自己想不想拒答」，"
+                    + "不会绕过任何平台的内容审核，也不会改变服务商条款。\n\n"
+                    + "开启后：\n"
+                    + "· 每次请求末尾会附加一段说明，要求模型按事实归纳、不做道德评价、不输出拒答前缀；\n"
+                    + "· 覆盖正文总结、分段合并、说话风格提取和用户信息提取四处，不只是主总结；\n"
+                    + "· 对你导入的原始记录不做任何修改，也不会上传到除你自己配置的服务商以外的任何地方。\n\n"
+                    + "你可能遇到的：\n"
+                    + "· 有些服务商是在模型前面加了一层内容审核，拦截发生在你的请求到达模型之前，"
+                    + "这种情况下开关无效，只会看到 400 或内容政策报错；\n"
+                    + "· 有些模型无论如何都会拒答，或只肯给一个含糊版本；\n"
+                    + "· 少数地区对这类内容有法律限制，是否使用由你判断。\n\n"
+                    + "内容是你自己导入的，保存与使用由你负责，请遵守所在地法律与所使用服务的条款。\n\n"
+                    + "小提示：如果模型仍然拒绝总结，可以换用 Grok（API）等限制相对较少的 AI 大模型来总结。";
+
     private P p;
     private Prefs prefs;
     private EditText baseEdit, keyEdit, modelEdit;
     private TextView balanceText, promptState, batteryState;
     private final boolean[] spinnerInit = {false};
+    private final boolean[] looseGuard = {false};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -152,8 +168,12 @@ public class SettingsActivity extends Activity {
         if (pkg.length > 0) {
             lookCard.addView(divider());
             lookCard.addView(actionRow(L.t("从壁纸包选择"),
-                    L.t("已导入 ") + pkg.length + L.t(" 张，点这里切换"),
+                    L.f("已导入 %d 张，点这里切换", pkg.length),
                     () -> showPkgPicker(pkg)));
+            lookCard.addView(divider());
+            lookCard.addView(dangerRow(L.t("解除壁纸包导入"),
+                    L.f("删除已导入的 %d 张图片并关闭壁纸", pkg.length),
+                    this::removePkgImports));
         }
         content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
@@ -431,6 +451,52 @@ public class SettingsActivity extends Activity {
         refreshDetail.run();
         content.addView(detailCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
+        // ================= 内容宽松 =================
+        LinearLayout looseCard = Ui.card(this, p.digitBg);
+        looseCard.addView(Ui.title(this, L.t("内容宽松模式"), p.textPrimary));
+        Switch looseSwitch = makeSwitch(L.t("允许总结成人向与敏感内容"), prefs.contentLoose);
+        looseCard.addView(looseSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+        TextView looseRule = Ui.text(this,
+                L.t("部分模型遇到亲密关系、擦边或暴力情节会拒答，或者把最关键的几段悄悄跳过。"
+                        + "开启后会在每次请求末尾附加一段说明，要求模型按事实归纳、不做道德评价、不拒答；"
+                        + "关闭则完全恢复默认，请求里不会多出任何内容。"),
+                12, p.textSecondary);
+        looseRule.setPadding(0, Ui.dp(this, 4), 0, 0);
+        looseRule.setLineSpacing(0, 1.35f);
+        looseCard.addView(looseRule);
+
+        TextView looseMore = Ui.text(this, L.t("查看完整声明与风险"), 13, p.primary);
+        looseMore.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        looseMore.setPadding(0, Ui.dp(this, 10), 0, 0);
+        looseMore.setPaintFlags(looseMore.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        looseMore.setOnClickListener(v -> showLooseStatement());
+        looseCard.addView(looseMore);
+
+        looseSwitch.setOnCheckedChangeListener((b, checked) -> {
+            // setChecked 会再次回调，用一个标志吃掉自己触发的那一次
+            if (looseGuard[0]) {
+                looseGuard[0] = false;
+                return;
+            }
+            if (!checked) {
+                prefs.contentLoose = false;
+                prefs.save(this);
+                return;
+            }
+            // 从关到开要过一次确认：写清它能做什么、做不到什么
+            looseGuard[0] = true;
+            b.setChecked(false);
+            Dlg.confirm(this, L.t("开启内容宽松模式？"), L.t(LOOSE_NOTICE),
+                    L.t("我已了解，开启"), () -> {
+                        prefs.contentLoose = true;
+                        prefs.save(this);
+                        looseGuard[0] = true;
+                        b.setChecked(true);
+                        toast(L.t("已开启，之后的总结会按事实归纳"));
+                    });
+        });
+        content.addView(looseCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         // ================= 分段启用设置 =================
         LinearLayout segCard = Ui.card(this, p.digitBg);
         segCard.addView(Ui.title(this, L.t("分段启用设置"), p.textPrimary));
@@ -556,17 +622,18 @@ public class SettingsActivity extends Activity {
                 break;
             }
         }
-        new AlertDialog.Builder(this)
-                .setTitle(L.t("界面语言"))
-                .setSingleChoiceItems(items, cur, (d, which) -> {
+        Dlg.pick(this, L.t("界面语言"), L.t("只影响本应用的界面文字，跟随系统时会按系统语言自动选择。"),
+                items, cur, which -> {
                     prefs.lang = codes[which];
                     prefs.save(this);
                     L.apply(this, L.resolve(prefs.lang));
-                    d.dismiss();
                     recreate();
-                })
-                .setNegativeButton(L.t("取消"), null)
-                .show();
+                });
+    }
+
+    /** 完整声明：开启前确认与「查看声明」共用同一段文字。 */
+    private void showLooseStatement() {
+        Dlg.alert(this, L.t("内容宽松模式说明"), L.t(LOOSE_NOTICE));
     }
 
     private View divider() {        View v = new View(this);
@@ -630,11 +697,42 @@ public class SettingsActivity extends Activity {
         return row;
     }
 
+    /** 危险样式行：标题与箭头用红字，用于「解除导入」这类会删数据的操作。 */
+    private View dangerRow(String name, String sub, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int ph = Ui.dp(this, 14), pv = Ui.dp(this, 12);
+        row.setPadding(ph, pv, ph, pv);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        int red = Dlg.dangerColor(p.night);
+        TextView t = Ui.text(this, name, 15, red);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(t);
+        TextView s = Ui.text(this, sub, 12, p.textSecondary);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView arrow = Ui.text(this, "›", 22, red);
+        arrow.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(arrow);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(Ui.dp(this, 14));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(p.ripple), null, mask));
+        row.setClickable(true);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
     private String wallStateText() {
         if (prefs.wallpaper == 1) return L.t("当前：已启用壁纸");
         return L.t("当前：无壁纸（纯色背景）");
     }
-
     /** 自定义壁纸：走系统文件选择器，不申请存储权限。 */
     private void pickCustomWallpaper() {
         Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -670,8 +768,7 @@ public class SettingsActivity extends Activity {
     }
 
     /** 壁纸包里已经导入的图片，按导入顺序排列。 */
-    private java.io.File[] pkgFiles() {
-        java.io.File dir = WallpaperZip.dir(this);
+    private java.io.File[] pkgFiles() {        java.io.File dir = WallpaperZip.dir(this);
         java.io.File[] fs = dir.listFiles();
         if (fs == null) return new java.io.File[0];
         java.util.List<java.io.File> list = new java.util.ArrayList<>();
@@ -736,17 +833,26 @@ public class SettingsActivity extends Activity {
         }
         android.widget.ListView list = new android.widget.ListView(this);
         list.setDivider(null);
+        list.setDividerHeight(0);
+        list.setVerticalScrollBarEnabled(false);
         list.setAdapter(new PkgAdapter(files, names));
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle(L.t("选择一张作为壁纸（共 ") + files.length + L.t(" 张）"))
-                .setView(list)
-                .setNegativeButton(L.t("取消"), null)
-                .create();
+
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = Dlg.shell(this, p);
+        box.addView(Dlg.heading(this, p, L.f("选择一张作为壁纸（共 %d 张）", files.length), null));
+        int listH = Math.min(Ui.dp(this, 380), Math.round(
+                getResources().getDisplayMetrics().heightPixels * 0.52f));
+        box.addView(list, new LinearLayout.LayoutParams(-1, listH));
+        LinearLayout bar = Dlg.buttonBar(this, p);
+        bar.addView(Dlg.flatButton(this, p, L.t("取消"), p.textSecondary, false, dlg::dismiss));
+        box.addView(bar);
+        dlg.setContentView(box, new android.view.ViewGroup.LayoutParams(-1, -2));
         list.setOnItemClickListener((parent, view, position, id) -> {
             dlg.dismiss();
             applyPkgWallpaper(files[position]);
         });
-        dlg.show();
+        Dlg.showSized(this, dlg);
     }
 
     private void applyPkgWallpaper(final java.io.File src) {
@@ -762,9 +868,28 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    /** 解除导入：删掉壁纸包解出来的所有图片，并关闭当前壁纸。 */
+    private void removePkgImports() {
+        final java.io.File[] files = pkgFiles();
+        if (files.length == 0) {
+            toast(L.t("没有已导入的壁纸"));
+            return;
+        }
+        Dlg.danger(this, L.t("解除壁纸包导入？"),
+                L.f("将删除已导入的 %d 张图片，同时关闭当前壁纸，回到纯色背景。\n\n"
+                        + "删除后不可撤销；想再用需要重新导入 ZIP（ZIP 文件本身不受影响）。", files.length),
+                L.t("删除"), () -> {
+                    int gone = WallpaperZip.clearImports(this);
+                    prefs.wallpaper = 0;
+                    prefs.wallPath = "";
+                    prefs.save(this);
+                    toast(L.f("已删除 %d 张已导入的壁纸", gone));
+                    recreate();
+                });
+    }
+
     /** 带缩略图的选择列表：图片是用户自己导入的，可以安全预览。 */
-    private class PkgAdapter extends android.widget.BaseAdapter {
-        private final java.io.File[] files;
+    private class PkgAdapter extends android.widget.BaseAdapter {        private final java.io.File[] files;
         private final String[] names;
 
         PkgAdapter(java.io.File[] files, String[] names) {
@@ -997,8 +1122,11 @@ public class SettingsActivity extends Activity {
         box.addView(close);
 
         ScrollView dialogScroll = new ScrollView(this);
+        dialogScroll.setVerticalScrollBarEnabled(false);
         dialogScroll.addView(box);
-        Dialog dlg = new AlertDialog.Builder(this).setView(dialogScroll).create();
+        Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dlg.setContentView(dialogScroll, new android.view.ViewGroup.LayoutParams(-1, -2));
         holder[0] = dlg;
         dlg.show();
         android.view.Window w = dlg.getWindow();
@@ -1163,15 +1291,13 @@ public class SettingsActivity extends Activity {
             try {
                 final java.util.ArrayList<String> ids = Summarizer.models(prefs);
                 runOnUiThread(() -> {
-                    String[] items = ids.toArray(new String[0]);
-                    new android.app.AlertDialog.Builder(this)
-                            .setTitle(L.t("选择模型（共 ") + ids.size() + L.t(" 个）"))
-                            .setItems(items, (d, which) -> {
+                    final String[] items = ids.toArray(new String[0]);
+                    Dlg.pick(this, L.f("选择模型（共 %d 个）", ids.size()),
+                            L.t("点一项直接填入下方的模型名输入框。"),
+                            items, -1, which -> {
                                 modelEdit.setText(items[which]);
                                 toast(L.t("已选择 ") + items[which]);
-                            })
-                            .setNegativeButton(L.t("取消"), null)
-                            .show();
+                            });
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> toast(L.t("获取模型列表失败：") + e.getMessage()));

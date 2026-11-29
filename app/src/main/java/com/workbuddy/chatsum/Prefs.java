@@ -50,6 +50,7 @@ class Prefs {
     boolean mergeResults = true;   // 分段合并为大总结
     boolean keepAlive = true;      // 总结时启用前台服务与唤醒锁，降低后台断网概率
     boolean wizardDone = false;    // 首次设置向导是否已完成
+    boolean contentLoose = false;  // 内容宽松：降低模型对成人向/敏感内容的拒答与删减
     boolean detailEnabled = false; // 精细度控制开关：关闭时沿用原有总结风格
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
@@ -77,10 +78,11 @@ class Prefs {
         p.mergeResults = sp.getBoolean("mergeResults", true);
         p.keepAlive = sp.getBoolean("keepAlive", true);
         p.wizardDone = sp.getBoolean("wizardDone", false);
+        p.contentLoose = sp.getBoolean("contentLoose", false);
         p.detailEnabled = sp.getBoolean("detailEnabled", false);
         p.detail = sp.getInt("detail", 1);
         p.theme = sp.getString("theme", Theme.AUTO);
-        p.lang = sp.getString("lang", "zh");
+        p.lang = sp.getString("lang", "system");
         p.wallpaper = sp.getInt("wallpaper", 0);
         p.wallPath = sp.getString("wallPath", "");
         // 旧版把壁纸图打进包里（1/2），现已移除：找不到文件就回落到纯色背景
@@ -114,6 +116,7 @@ class Prefs {
                 .putBoolean("mergeResults", mergeResults)
                 .putBoolean("keepAlive", keepAlive)
                 .putBoolean("wizardDone", wizardDone)
+                .putBoolean("contentLoose", contentLoose)
                 .putBoolean("detailEnabled", detailEnabled)
                 .putInt("detail", detail)
                 .putString("theme", theme)
