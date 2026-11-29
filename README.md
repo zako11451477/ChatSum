@@ -11,6 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/zako11451477/ChatSum?display_name=tag)](https://github.com/zako11451477/ChatSum/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/zako11451477/ChatSum/releases/latest)
 [![License](https://img.shields.io/github/license/zako11451477/ChatSum)](LICENSE)
+[![Built with WorkBuddy](https://img.shields.io/badge/Built%20with-WorkBuddy-6247E8)](https://www.workbuddy.cn)
 
 </div>
 
@@ -151,6 +152,12 @@ app/src/main/java/com/workbuddy/chatsum/
 ## 参与贡献
 
 欢迎通过 [Issues](https://github.com/zako11451477/ChatSum/issues) 提交问题、格式样例和功能建议，也欢迎发起 Pull Request。提交涉及个人对话的样例前，请先脱敏。
+
+## 开发说明
+
+本项目的**全部代码、文档与构建发布**均由 AI Agent [WorkBuddy](https://www.workbuddy.cn) 完成；产品思路、界面草图和每一次功能取舍由仓库作者提出与决定，期间通过真实导出包、真机截图和报错日志反复调试。
+
+这不是“一键生成”的产物：解析逻辑、分段合并、断网重试、断点续传、主题体系都是按实际使用中暴露的问题逐项改出来的。列出这一点，是希望你能据此判断它可信到什么程度——**代码是 AI 写的，取舍和验收是人做的**，请按这个前提使用和审查。
 
 ## 许可证
 
