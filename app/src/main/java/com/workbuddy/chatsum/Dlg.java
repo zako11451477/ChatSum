@@ -37,17 +37,26 @@ final class Dlg {
 
     /** 只有「知道了」。 */
     static void alert(Context c, String title, String body) {
-        show(c, title, body, null, L.t("知道了"), null, false);
+        show(c, title, body, null, L.t("知道了"), null, null, false);
     }
 
     /** 取消 / 确认。 */
     static void confirm(Context c, String title, String body, String okText, Runnable onOk) {
-        show(c, title, body, L.t("取消"), okText, onOk, false);
+        show(c, title, body, L.t("取消"), okText, onOk, null, false);
+    }
+
+    /**
+     * 取消 / 确认，且取消时要做事。
+     * 用于「开关先变成开、再问一句」的场景：点取消、点外部或按返回键都要把开关拨回去。
+     */
+    static void confirm(Context c, String title, String body, String okText,
+                        Runnable onOk, Runnable onCancel) {
+        show(c, title, body, L.t("取消"), okText, onOk, onCancel, false);
     }
 
     /** 会删数据、不可撤销的操作：确认按钮用红色。 */
     static void danger(Context c, String title, String body, String okText, Runnable onOk) {
-        show(c, title, body, L.t("取消"), okText, onOk, true);
+        show(c, title, body, L.t("取消"), okText, onOk, null, true);
     }
 
     /** 单选列表。checked 传 -1 表示没有选中项。 */
@@ -175,24 +184,37 @@ final class Dlg {
     }
 
     private static void show(Context c, String title, String body, String cancelText,
-                             String okText, Runnable onOk, boolean danger) {
+                             String okText, Runnable onOk, Runnable onCancel, boolean danger) {
         P p = P.obtain(c, Prefs.load(c));
-        Dialog d = new Dialog(c);
+        final Dialog d = new Dialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = shell(c, p);
 
         box.addView(heading(c, p, title, body));
 
+        // 点确认之后 cancel 就不该再跑一遍
+        final boolean[] confirmed = {false};
+
         LinearLayout bar = buttonBar(c, p);
         if (cancelText != null) {
-            bar.addView(flatButton(c, p, cancelText, p.textSecondary, false, d::dismiss));
+            bar.addView(flatButton(c, p, cancelText, p.textSecondary, false, () -> {
+                d.dismiss();
+                if (onCancel != null) onCancel.run();
+            }));
         }
         bar.addView(flatButton(c, p, okText,
                 danger ? dangerColor(p.night) : p.primary, true, () -> {
+                    confirmed[0] = true;
                     d.dismiss();
                     if (onOk != null) onOk.run();
                 }));
         box.addView(bar);
+
+        // 返回键 / 点外面关掉弹窗，等同于点了取消，否则调用方的状态会停在「已确认」
+        d.setCanceledOnTouchOutside(false);
+        d.setOnCancelListener(x -> {
+            if (!confirmed[0] && onCancel != null) onCancel.run();
+        });
 
         // 正文很长时包一层滚动，按钮始终可见
         d.setContentView(box, new ViewGroup.LayoutParams(-1, -2));

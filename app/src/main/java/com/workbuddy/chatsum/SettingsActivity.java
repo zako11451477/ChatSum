@@ -483,16 +483,18 @@ public class SettingsActivity extends Activity {
                 prefs.save(this);
                 return;
             }
-            // 从关到开要过一次确认：写清它能做什么、做不到什么
-            looseGuard[0] = true;
-            b.setChecked(false);
+            // 开关先停在「开」，弹窗盖在上面问一句：取消就把开关拨回去，确认才写入。
+            // 这样操作路径和系统里的其它开关一致，不用先关掉弹窗才能再点。
             Dlg.confirm(this, L.t("开启内容宽松模式？"), L.t(LOOSE_NOTICE),
-                    L.t("我已了解，开启"), () -> {
+                    L.t("我已了解，开启"),
+                    () -> {
                         prefs.contentLoose = true;
                         prefs.save(this);
-                        looseGuard[0] = true;
-                        b.setChecked(true);
                         toast(L.t("已开启，之后的总结会按事实归纳"));
+                    },
+                    () -> {
+                        looseGuard[0] = true;
+                        b.setChecked(false);
                     });
         });
         content.addView(looseCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
