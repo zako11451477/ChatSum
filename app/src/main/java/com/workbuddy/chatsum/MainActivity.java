@@ -61,14 +61,17 @@ public class MainActivity extends Activity {
     private Button startBtn, aiBtn;
     private String appliedTheme;
     private String appliedWallPath;
+    private String appliedLang;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
+        L.apply(this, L.resolve(prefs.lang));
         p = P.obtain(this, prefs);
         appliedTheme = prefs.theme;
         appliedWallPath = prefs.wallPath;
+        appliedLang = prefs.lang;
 
         getWindow().setStatusBarColor(p.bg);
         getWindow().setNavigationBarColor(p.bg);
@@ -91,17 +94,17 @@ public class MainActivity extends Activity {
         });
 
         LinearLayout header = Ui.row(this);
-        TextView title = Ui.text(this, "对话总结", 26, p.textPrimary);
+        TextView title = Ui.text(this, L.t("对话总结"), 26, p.textPrimary);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView settings = Ui.text(this, "高级设置", 15, p.primary);
+        TextView settings = Ui.text(this, L.t("高级设置"), 15, p.primary);
         settings.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), 0, Ui.dp(this, 8));
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         header.addView(settings);
         root.addView(header);
 
         // 未配置 API 时的提示条：点一下回到设置向导
-        setupBanner = Ui.text(this, "还没有配置 API Key，点这里完成设置 →", 13, p.primary);
+        setupBanner = Ui.text(this, L.t("还没有配置 API Key，点这里完成设置 →"), 13, p.primary);
         setupBanner.setGravity(Gravity.CENTER);
         setupBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
         GradientDrawable bannerBg = new GradientDrawable();
@@ -128,21 +131,21 @@ public class MainActivity extends Activity {
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
         uploadCard.setForeground(getDrawable(tv.resourceId));
         uploadCard.setOnClickListener(v -> selectZip());
-        TextView upTitle = Ui.title(this, "上传 ZIP 文件", p.textPrimary);
+        TextView upTitle = Ui.title(this, L.t("上传 ZIP 文件"), p.textPrimary);
         upTitle.setTextSize(20);
         upTitle.setGravity(Gravity.CENTER);
         uploadCard.addView(upTitle);
-        TextView upSub = Ui.text(this, "点击此处上传 DeepSeek 等平台导出的 zip 文件", 13, p.textSecondary);
+        TextView upSub = Ui.text(this, L.t("点击此处上传 DeepSeek 等平台导出的 zip 文件"), 13, p.textSecondary);
         upSub.setGravity(Gravity.CENTER);
         upSub.setPadding(0, Ui.dp(this, 6), 0, 0);
         uploadCard.addView(upSub);
-        uploadInfo = Ui.text(this, "尚未选择文件", 12, p.primary);
+        uploadInfo = Ui.text(this, L.t("尚未选择文件"), 12, p.primary);
         uploadInfo.setGravity(Gravity.CENTER);
         uploadInfo.setPadding(0, Ui.dp(this, 10), 0, 0);
         uploadCard.addView(uploadInfo);
         headerView.addView(uploadCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
-        aiBtn = Ui.button(this, "AI 分析 zip 文件结构（提高读取准确度）", p.opBg, p.opText, p.ripple);
+        aiBtn = Ui.button(this, L.t("AI 分析 zip 文件结构（提高读取准确度）"), p.opBg, p.opText, p.ripple);
         aiBtn.setTextSize(14);
         aiBtn.setOnClickListener(v -> aiAnalyze());
         LinearLayout.LayoutParams aiLp = Ui.margins(0, Ui.dp(this, 12), 0, 0);
@@ -151,15 +154,15 @@ public class MainActivity extends Activity {
 
         LinearLayout listHeader = Ui.row(this);
         listHeader.setPadding(Ui.dp(this, 4), Ui.dp(this, 24), Ui.dp(this, 4), Ui.dp(this, 4));
-        listHeader.addView(Ui.title(this, "文件解析结果 · 选择要总结的对话", p.textPrimary),
+        listHeader.addView(Ui.title(this, L.t("文件解析结果 · 选择要总结的对话"), p.textPrimary),
                 new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView selectAll = Ui.text(this, "全选 / 全不选", 13, p.primary);
+        TextView selectAll = Ui.text(this, L.t("全选 / 全不选"), 13, p.primary);
         selectAll.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), 0, Ui.dp(this, 4));
         selectAll.setOnClickListener(v -> toggleAll());
         listHeader.addView(selectAll);
         headerView.addView(listHeader);
 
-        emptyHint = Ui.text(this, "上传 ZIP 后，这里会列出对话\n点击条目勾选需要总结的内容", 13, p.textSecondary);
+        emptyHint = Ui.text(this, L.t("上传 ZIP 后，这里会列出对话\n点击条目勾选需要总结的内容"), 13, p.textSecondary);
         emptyHint.setGravity(Gravity.CENTER);
         emptyHint.setPadding(0, Ui.dp(this, 32), 0, Ui.dp(this, 16));
         headerView.addView(emptyHint);
@@ -170,7 +173,7 @@ public class MainActivity extends Activity {
         LinearLayout footerView = new LinearLayout(this);
         footerView.setOrientation(LinearLayout.VERTICAL);
 
-        startBtn = Ui.button(this, "点击开始总结对话", p.primary, p.onPrimary, p.ripple);
+        startBtn = Ui.button(this, L.t("点击开始总结对话"), p.primary, p.onPrimary, p.ripple);
         startBtn.setOnClickListener(v -> startSummary());
         LinearLayout.LayoutParams startLp = Ui.margins(0, Ui.dp(this, 16), 0, 0);
         startLp.height = Ui.dp(this, 56);
@@ -184,16 +187,16 @@ public class MainActivity extends Activity {
         footerView.addView(progressText, Ui.margins(0, Ui.dp(this, 8), 0, 0));
 
         LinearLayout exportCard = Ui.card(this, p.digitBg);
-        exportCard.addView(Ui.title(this, "导出总结对话 TXT（一个对话一个文件）", p.textPrimary));
+        exportCard.addView(Ui.title(this, L.t("导出总结对话 TXT（一个对话一个文件）"), p.textPrimary));
         LinearLayout exportRow = Ui.row(this);
         exportRow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        fileName = Ui.input(this, "文件名前缀", p.bg, p.textPrimary, p.textSecondary);
-        fileName.setText("对话总结");
+        fileName = Ui.input(this, L.t("文件名前缀"), p.bg, p.textPrimary, p.textSecondary);
+        fileName.setText(L.t("对话总结"));
         exportRow.addView(fileName, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView ext = Ui.text(this, ".txt", 15, p.textSecondary);
         ext.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         exportRow.addView(ext);
-        Button saveBtn = Ui.button(this, "保存到", p.opBg, p.opText, p.ripple);
+        Button saveBtn = Ui.button(this, L.t("保存到"), p.opBg, p.opText, p.ripple);
         saveBtn.setOnClickListener(v -> exportTxt());
         exportRow.addView(saveBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 48)));
         exportCard.addView(exportRow);
@@ -221,7 +224,8 @@ public class MainActivity extends Activity {
             setupBanner.setVisibility(prefs.key.trim().isEmpty() ? View.VISIBLE : View.GONE);
         }
         if (!summaryRunning && (!prefs.theme.equals(appliedTheme)
-                || !prefs.wallPath.equals(appliedWallPath))) {
+                || !prefs.wallPath.equals(appliedWallPath)
+                || !prefs.lang.equals(appliedLang))) {
             recreate();
         }
     }
@@ -237,9 +241,9 @@ public class MainActivity extends Activity {
 
     private final Summarizer.RetryListener retryListener =
             (retryNumber, maxRetries, delayMs, reason) -> runOnUiThread(() ->
-                    progressText.setText("网络波动：" + reason + "，"
-                            + Math.max(1, delayMs / 1000) + " 秒后自动重试 "
-                            + retryNumber + "/" + maxRetries + "，无需操作"));
+                    progressText.setText(L.t("网络波动：") + reason + "，"
+                            + Math.max(1, delayMs / 1000) + L.t(" 秒后自动重试 ")
+                            + retryNumber + "/" + maxRetries + L.t("，无需操作")));
 
     // ---------------- 文件选择 / 导出 ----------------
 
@@ -254,7 +258,7 @@ public class MainActivity extends Activity {
 
     private void exportTxt() {
         if (results.isEmpty()) {
-            toast("还没有总结结果，请先开始总结");
+            toast(L.t("还没有总结结果，请先开始总结"));
             return;
         }
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -267,7 +271,7 @@ public class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == 1) {
-            uploadInfo.setText("解析中…");
+            uploadInfo.setText(L.t("解析中…"));
             final String zipName = displayName(uri);
             new Thread(() -> {
                 try {
@@ -278,18 +282,18 @@ public class MainActivity extends Activity {
                         results.clear();
                         adapter.notifyDataSetChanged();
                         emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
-                        uploadInfo.setText(zipName + " · 共 " + list.size() + " 个对话");
+                        uploadInfo.setText(zipName + L.t(" · 共 ") + list.size() + L.t(" 个对话"));
                         if (ZipParser.lastWarning != null) toast(ZipParser.lastWarning);
                         if (list.isEmpty()) {
-                            toast("zip 中没有找到对话文件，可尝试 AI 分析");
+                            toast(L.t("zip 中没有找到对话文件，可尝试 AI 分析"));
                         } else if (prefs.autoAiAnalyze && !prefs.key.trim().isEmpty()) {
                             aiAnalyze();
                         }
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> {
-                        uploadInfo.setText("解析失败，请重试");
-                        toast("解析失败：" + e.getMessage());
+                        uploadInfo.setText(L.t("解析失败，请重试"));
+                        toast(L.t("解析失败：") + e.getMessage());
                     });
                 }
             }).start();
@@ -306,7 +310,7 @@ public class MainActivity extends Activity {
                 Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri));
                 String prefix = fileName.getText().toString().trim();
-                if (prefix.isEmpty()) prefix = "对话总结";
+                if (prefix.isEmpty()) prefix = L.t("对话总结");
                 for (Result r : results) {
                     String name = results.size() == 1 ? prefix : prefix + " - " + r.title;
                     name = sanitize(name) + ".txt";
@@ -320,17 +324,17 @@ public class MainActivity extends Activity {
                     }
                 }
             } catch (Exception e) {
-                runOnUiThread(() -> toast("导出出错：" + e.getMessage()));
+                runOnUiThread(() -> toast(L.t("导出出错：") + e.getMessage()));
             }
             final int done = ok;
-            runOnUiThread(() -> toast("已导出 " + done + " 个 TXT 文件"));
+            runOnUiThread(() -> toast(L.t("已导出 ") + done + L.t(" 个 TXT 文件")));
         }).start();
     }
 
     private static String sanitize(String s) {
         String t = s.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         if (t.length() > 60) t = t.substring(0, 60);
-        return t.isEmpty() ? "对话总结" : t;
+        return t.isEmpty() ? L.t("对话总结") : t;
     }
 
     private String displayName(Uri uri) {
@@ -341,36 +345,36 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "文件";
+        return L.t("文件");
     }
 
     // ---------------- AI 分析 zip 结构 ----------------
 
     private void aiAnalyze() {
         if (convs.isEmpty()) {
-            toast("请先上传 ZIP 文件");
+            toast(L.t("请先上传 ZIP 文件"));
             return;
         }
         if (prefs.key.trim().isEmpty()) {
-            toast("请先在高级设置中配置 API Key");
+            toast(L.t("请先在高级设置中配置 API Key"));
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
         aiBtn.setEnabled(false);
         progressText.setVisibility(View.VISIBLE);
-        progressText.setText("AI 正在分析 zip 结构…");
+        progressText.setText(L.t("AI 正在分析 zip 结构…"));
         new Thread(() -> {
             try {
                 StringBuilder sample = new StringBuilder();
                 for (ZipParser.Conv c : convs) {
                     if (sample.length() > 14000) break;
-                    sample.append("文件：").append(c.fileName)
+                    sample.append(L.t("文件：")).append(c.fileName)
                             .append("（").append(ZipParser.fmtSize(c.size)).append("）\n内容样本：\n")
                             .append(c.text, 0, Math.min(1200, c.text.length())).append("\n\n");
                 }
                 String resp = Summarizer.analyzeStructure(prefs, sample.toString());
                 int a = resp.indexOf('['), b = resp.lastIndexOf(']');
-                if (a < 0 || b <= a) throw new Exception("AI 返回格式无法识别");
+                if (a < 0 || b <= a) throw new Exception(L.t("AI 返回格式无法识别"));
                 JSONArray arr = new JSONArray(resp.substring(a, b + 1));
                 HashMap<String, JSONObject> map = new HashMap<>();
                 for (int i = 0; i < arr.length(); i++) {
@@ -393,13 +397,13 @@ public class MainActivity extends Activity {
                     adapter.notifyDataSetChanged();
                     emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
                     aiBtn.setEnabled(true);
-                    progressText.setText("AI 分析完成，共识别 " + convs.size() + " 个对话");
-                    toast("AI 分析完成");
+                    progressText.setText(L.t("AI 分析完成，共识别 ") + convs.size() + L.t(" 个对话"));
+                    toast(L.t("AI 分析完成"));
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     aiBtn.setEnabled(true);
-                    progressText.setText("AI 分析失败：" + e.getMessage());
+                    progressText.setText(L.t("AI 分析失败：") + e.getMessage());
                 });
             }
         }).start();
@@ -418,11 +422,11 @@ public class MainActivity extends Activity {
         final ArrayList<ZipParser.Conv> sel = new ArrayList<>();
         for (ZipParser.Conv c : convs) if (c.selected) sel.add(c);
         if (sel.isEmpty()) {
-            toast("请先勾选要总结的对话");
+            toast(L.t("请先勾选要总结的对话"));
             return;
         }
         if (prefs.key.trim().isEmpty()) {
-            toast("请先在高级设置中配置 API Key");
+            toast(L.t("请先在高级设置中配置 API Key"));
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
@@ -435,8 +439,8 @@ public class MainActivity extends Activity {
         bar.setProgress(0);
         progressText.setVisibility(View.VISIBLE);
         progressText.setText(prefs.keepAlive
-                ? "准备总结 · 后台保活已开启，建议保持 App 在前台"
-                : "准备总结 · 建议保持 App 在前台并连接稳定网络");
+                ? L.t("准备总结 · 后台保活已开启，建议保持 App 在前台")
+                : L.t("准备总结 · 建议保持 App 在前台并连接稳定网络"));
 
         // 总结时保持屏幕常亮；开启后台保活后再加一层前台服务与唤醒锁。
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -444,7 +448,7 @@ public class MainActivity extends Activity {
             try {
                 SummaryKeepAliveService.start(this);
             } catch (Exception e) {
-                toast("后台保活启动失败，请保持前台运行");
+                toast(L.t("后台保活启动失败，请保持前台运行"));
             }
         }
 
@@ -456,16 +460,16 @@ public class MainActivity extends Activity {
                 ZipParser.Conv c = sel.get(i);
                 final int idx = i;
                 runOnUiThread(() -> progressText.setText(
-                        "正在总结 (" + (idx + 1) + "/" + sel.size() + ") " + c.title));
+                        L.t("正在总结 (") + (idx + 1) + "/" + sel.size() + ") " + c.title));
                 try {
                     String out = summarizeOne(c, idx, sel.size());
                     results.add(new Result(c.title, out));
                 } catch (Exception e) {
                     failed++;
-                    lastError = e.getMessage() == null ? "未知错误" : e.getMessage();
+                    lastError = e.getMessage() == null ? L.t("未知错误") : e.getMessage();
                     final String shownError = lastError;
                     runOnUiThread(() -> progressText.setText(
-                            "总结失败 (" + (idx + 1) + "/" + sel.size() + ") "
+                            L.t("总结失败 (") + (idx + 1) + "/" + sel.size() + ") "
                                     + c.title + "：" + shownError));
                     if (Summarizer.isNetworkFailure(e)) {
                         networkAborted = true;
@@ -493,18 +497,18 @@ public class MainActivity extends Activity {
         SummaryKeepAliveService.stop(this);
 
         if (failedCount == 0) {
-            progressText.setText("总结完成，共 " + okCount + " 个文件，可在下方导出");
-            toast("总结完成");
+            progressText.setText(L.t("总结完成，共 ") + okCount + L.t(" 个文件，可在下方导出"));
+            toast(L.t("总结完成"));
             return;
         }
         if (networkAborted) {
-            progressText.setText("网络中断，已完成 " + okCount + " 个，失败 " + failedCount
-                    + " 个。已成功的段落会保留，网络恢复后再次点击开始可续跑。\n" + error);
-            toast("网络中断，已完成进度已保留");
+            progressText.setText(L.t("网络中断，已完成 ") + okCount + L.t(" 个，失败 ") + failedCount
+                    + L.t(" 个。已成功的段落会保留，网络恢复后再次点击开始可续跑。\n") + error);
+            toast(L.t("网络中断，已完成进度已保留"));
         } else {
-            progressText.setText("总结结束：成功 " + okCount + " 个，失败 " + failedCount
-                    + " 个。失败内容未加入导出。\n" + error);
-            toast("部分对话总结失败，请查看错误信息");
+            progressText.setText(L.t("总结结束：成功 ") + okCount + L.t(" 个，失败 ") + failedCount
+                    + L.t(" 个。失败内容未加入导出。\n") + error);
+            toast(L.t("部分对话总结失败，请查看错误信息"));
         }
     }
 
@@ -524,7 +528,7 @@ public class MainActivity extends Activity {
         }
 
         if (n <= 1) {
-            String payload = Summarizer.taggedRequest("对话总结", "single", 0, 1,
+            String payload = Summarizer.taggedRequest(L.t("对话总结"), "single", 0, 1,
                     Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
                     Summarizer.summaryTags(prefs));
             String base = Summarizer.chat(prefs, payload, retryListener);
@@ -537,7 +541,7 @@ public class MainActivity extends Activity {
         int cachedCount = cached == null ? 0 : cached.size();
         if (cachedCount > 0) {
             runOnUiThread(() -> progressText.setText(
-                    "检测到上次未完成的进度，复用已完成 " + cachedCount + " 段，继续总结 "
+                    L.t("检测到上次未完成的进度，复用已完成 ") + cachedCount + L.t(" 段，继续总结 ")
                             + c.title));
         }
 
@@ -548,10 +552,10 @@ public class MainActivity extends Activity {
                 final int segIdx = j;
                 final int segTotal = parts.size();
                 runOnUiThread(() -> progressText.setText(
-                        "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title
-                                + " · 第 " + (segIdx + 1) + "/" + segTotal + " 段"));
+                        L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
+                                + L.t(" · 第 ") + (segIdx + 1) + "/" + segTotal + L.t(" 段")));
                 try {
-                    String payload = Summarizer.taggedRequest("对话总结", "segment", j, parts.size(),
+                    String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment", j, parts.size(),
                             Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", parts.get(j),
                             Summarizer.summaryTags(prefs));
                     r = Summarizer.chat(prefs, payload, retryListener);
@@ -560,8 +564,8 @@ public class MainActivity extends Activity {
                         partialSegments.put(cacheKey, new ArrayList<>(summaries));
                     }
                     String resume = summaries.isEmpty() ? ""
-                            : "。已完成 " + summaries.size() + " 段并保留，网络恢复后再次点击开始可续跑";
-                    throw new Exception("第 " + (j + 1) + "/" + parts.size() + " 段失败："
+                            : L.t("。已完成 ") + summaries.size() + L.t(" 段并保留，网络恢复后再次点击开始可续跑");
+                    throw new Exception(L.t("第 ") + (j + 1) + "/" + parts.size() + L.t(" 段失败：")
                             + e.getMessage() + resume, e);
                 }
             }
@@ -573,26 +577,26 @@ public class MainActivity extends Activity {
         if (!prefs.mergeResults) {
             StringBuilder joined = new StringBuilder();
             for (int j = 0; j < summaries.size(); j++) {
-                joined.append("── 第 ").append(j + 1).append("/").append(summaries.size())
-                        .append(" 段 ──\n").append(summaries.get(j)).append("\n\n");
+                joined.append(L.t("── 第 ")).append(j + 1).append("/").append(summaries.size())
+                        .append(L.t(" 段 ──\n")).append(summaries.get(j)).append("\n\n");
             }
             base = joined.toString().trim();
         } else {
             runOnUiThread(() -> progressText.setText(
-                    "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 合并大总结"));
+                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并大总结")));
             StringBuilder body = new StringBuilder();
             for (int j = 0; j < summaries.size(); j++) {
                 body.append("<summary index=\"").append(j + 1).append("\">\n")
                         .append(summaries.get(j)).append("\n</summary>\n");
             }
             try {
-                String payload = Summarizer.taggedRequest("合并总结", "merge", 0, 1,
+                String payload = Summarizer.taggedRequest(L.t("合并总结"), "merge", 0, 1,
                         Summarizer.detailChars(prefs, prefs.totalChars), "segment_summaries", body.toString(),
                         Summarizer.mergeTags(prefs));
                 base = Summarizer.chat(prefs, payload, retryListener);
             } catch (Exception e) {
-                throw new Exception("合并大总结失败：" + e.getMessage()
-                        + "。各段已完成并保留，网络恢复后再次开始将直接重试合并。", e);
+                throw new Exception(L.t("合并大总结失败：") + e.getMessage()
+                        + L.t("。各段已完成并保留，网络恢复后再次开始将直接重试合并。"), e);
             }
         }
         partialSegments.remove(cacheKey);
@@ -613,11 +617,11 @@ public class MainActivity extends Activity {
         if (!prefs.extractStyle && !prefs.includeProfile) return base;
         StringBuilder out = new StringBuilder(base.trim());
         out.append("\n\n---\n【新对话迁移说明】\n")
-                .append("以下附加区块来自原对话的最终生效分支，可作为新对话的背景与延续要求。");
+                .append(L.t("以下附加区块来自原对话的最终生效分支，可作为新对话的背景与延续要求。"));
 
         if (prefs.extractStyle) {
             runOnUiThread(() -> progressText.setText(
-                    "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 提取 AI 说话风格"));
+                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 提取 AI 说话风格")));
             try {
                 String sample = ZipParser.extractStyleSample(c.text, 16000);
                 if (sample == null || sample.trim().isEmpty()) {
@@ -628,7 +632,7 @@ public class MainActivity extends Activity {
                         + "语气、口癖、情绪与动作描写习惯、回复长度和格式。不要复述具体剧情，不要推测样本外设定。\n"
                         + "严格输出两个区块：【AI 说话风格】和【新对话模仿指令】。"
                         + "模仿指令要要求新对话自然延续这些特征，而不是机械复述设定。";
-                String payload = Summarizer.taggedRequest("AI 说话风格提取", "style", 0, 1,
+                String payload = Summarizer.taggedRequest(L.t("AI 说话风格提取"), "style", 0, 1,
                         1200, "final_branch_tail", sample,
                         "<source_policy>只分析最终分支末尾的 AI 回复，废弃版本不得作为风格依据。</source_policy>");
                 String style = Summarizer.chatWithSystem(prefs, system, payload, retryListener);
@@ -653,9 +657,9 @@ public class MainActivity extends Activity {
                     final int part = j;
                     final int count = chunks.size();
                     runOnUiThread(() -> progressText.setText(
-                            "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title
-                                    + " · 提取迁移信息 " + (part + 1) + "/" + count));
-                    String payload = Summarizer.taggedRequest("迁移信息提取", "profile", j, chunks.size(),
+                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
+                                    + L.t(" · 提取迁移信息 ") + (part + 1) + "/" + count));
+                    String payload = Summarizer.taggedRequest(L.t("迁移信息提取"), "profile", j, chunks.size(),
                             1200, "final_branch_dialogue", chunks.get(j),
                             "<source_policy>仅提取最终分支明确陈述的信息，不采用废弃版本，不做任何推断。</source_policy>");
                     infos.add(Summarizer.chatWithSystem(prefs, system, payload, retryListener));
@@ -670,8 +674,8 @@ public class MainActivity extends Activity {
                                 .append(infos.get(j)).append("\n</information_part>\n");
                     }
                     runOnUiThread(() -> progressText.setText(
-                            "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 合并迁移信息"));
-                    String payload = Summarizer.taggedRequest("迁移信息合并", "profile_merge", 0, 1,
+                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并迁移信息")));
+                    String payload = Summarizer.taggedRequest(L.t("迁移信息合并"), "profile_merge", 0, 1,
                             Math.min(4000, prefs.totalChars), "information_parts", all.toString(),
                             "<source_policy>去重并解决重复表述；不得新增、推测或把虚构内容改成现实事实。"
                                     + "用户明确陈述优先于 AI 推算；冲突信息标注时间和来源，不得强行统一。</source_policy>");

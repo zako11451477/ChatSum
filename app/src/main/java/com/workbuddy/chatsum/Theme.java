@@ -123,9 +123,9 @@ class Theme {
     /** 设置页显示的主题名，用于当前状态文案。 */
     static String name(String key) {
         for (int i = 0; i < KEYS.length; i++) {
-            if (KEYS[i].equals(key)) return NAMES[i];
+            if (KEYS[i].equals(key)) return L.t(NAMES[i]);
         }
-        return NAMES[0];
+        return L.t(NAMES[0]);
     }
 
     static int withAlpha(int color, int alpha) {

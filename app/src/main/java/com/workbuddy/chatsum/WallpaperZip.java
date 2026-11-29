@@ -31,11 +31,11 @@ class WallpaperZip {
     static List<File> importZip(Context c, Uri uri) throws IOException {
         File dir = dir(c);
         clearDir(dir);
-        if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建壁纸目录");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException(L.t("无法创建壁纸目录"));
 
         List<File> out = new ArrayList<>();
         InputStream raw = c.getContentResolver().openInputStream(uri);
-        if (raw == null) throw new IOException("无法读取这个文件");
+        if (raw == null) throw new IOException(L.t("无法读取这个文件"));
         ZipInputStream zin = new ZipInputStream(new BufferedInputStream(raw));
         long total = 0;
         int seen = 0;
@@ -89,7 +89,7 @@ class WallpaperZip {
     /** 把选中的一张复制成当前壁纸；文件名带时间戳，换图后主界面能检测到变化。 */
     static File activate(Context c, File src) throws IOException {
         File wall = new File(c.getFilesDir(), "wall");
-        if (!wall.exists() && !wall.mkdirs()) throw new IOException("无法创建壁纸目录");
+        if (!wall.exists() && !wall.mkdirs()) throw new IOException(L.t("无法创建壁纸目录"));
         File dest = new File(wall, "active_" + System.currentTimeMillis() + ".img");
         InputStream in = new java.io.FileInputStream(src);
         FileOutputStream out = new FileOutputStream(dest);

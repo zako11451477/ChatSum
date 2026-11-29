@@ -70,8 +70,8 @@ public class SummaryKeepAliveService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         builder.setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("对话总结正在运行")
-                .setContentText("正在处理长对话，请保持网络连接")
+                .setContentTitle(L.t("对话总结正在运行"))
+                .setContentText(L.t("正在处理长对话，请保持网络连接"))
                 .setContentIntent(pending)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -84,8 +84,8 @@ public class SummaryKeepAliveService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                "对话总结运行状态", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("总结长对话时显示运行状态");
+                L.t("对话总结运行状态"), NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription(L.t("总结长对话时显示运行状态"));
         channel.setShowBadge(false);
         nm.createNotificationChannel(channel);
     }

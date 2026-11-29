@@ -29,11 +29,11 @@ import java.util.ArrayList;
 public class SetupWizardActivity extends Activity {
 
     private static final String[] PROVIDER_DESC = {
-            "api.openai.com，需要海外网络",
-            "推荐：中文对话便宜，导出包就是它家的",
-            "moonshot，长文本比较稳",
-            "glm-4-flash 有免费额度",
-            "自建或中转地址，手动填 Base URL"
+            L.t("api.openai.com，需要海外网络"),
+            L.t("推荐：中文对话便宜，导出包就是它家的"),
+            L.t("moonshot，长文本比较稳"),
+            L.t("glm-4-flash 有免费额度"),
+            L.t("自建或中转地址，手动填 Base URL")
     };
 
     private static final String[] KEY_PAGES = {
@@ -66,6 +66,7 @@ public class SetupWizardActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
+        L.apply(this, L.resolve(prefs.lang));
         p = P.obtain(this, prefs);
         provider = prefs.provider;
         base = prefs.base == null || prefs.base.isEmpty() ? Prefs.BASES[provider] : prefs.base;
@@ -94,10 +95,10 @@ public class SetupWizardActivity extends Activity {
 
         // 顶部：标题 + 跳过
         LinearLayout head = Ui.row(this);
-        TextView title = Ui.text(this, "开始使用", 24, p.textPrimary);
+        TextView title = Ui.text(this, L.t("开始使用"), 24, p.textPrimary);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView skip = Ui.text(this, "稍后设置", 14, p.textSecondary);
+        TextView skip = Ui.text(this, L.t("稍后设置"), 14, p.textSecondary);
         skip.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), 0, Ui.dp(this, 6));
         skip.setOnClickListener(v -> finishWizard(false));
         head.addView(skip);
@@ -116,7 +117,7 @@ public class SetupWizardActivity extends Activity {
 
         // 底部：上一步 / 下一步
         LinearLayout footer = Ui.row(this);
-        prevBtn = Ui.button(this, "上一步", p.funcBg, p.funcText, p.ripple);
+        prevBtn = Ui.button(this, L.t("上一步"), p.funcBg, p.funcText, p.ripple);
         prevBtn.setOnClickListener(v -> {
             capture();
             step = Math.max(0, step - 1);
@@ -124,7 +125,7 @@ public class SetupWizardActivity extends Activity {
         });
         footer.addView(prevBtn, new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
 
-        nextBtn = Ui.button(this, "下一步", p.primary, p.onPrimary, p.ripple);
+        nextBtn = Ui.button(this, L.t("下一步"), p.primary, p.onPrimary, p.ripple);
         nextBtn.setOnClickListener(v -> onNext());
         LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 2f);
         nextLp.setMargins(Ui.dp(this, 12), 0, 0, 0);
@@ -150,11 +151,11 @@ public class SetupWizardActivity extends Activity {
         capture();
         if (step == 0) {
             if (base.isEmpty()) {
-                toast("先选一个服务商，或填写 Base URL");
+                toast(L.t("先选一个服务商，或填写 Base URL"));
                 return;
             }
             if (!base.startsWith("http")) {
-                toast("Base URL 要以 http:// 或 https:// 开头");
+                toast(L.t("Base URL 要以 http:// 或 https:// 开头"));
                 return;
             }
             saveApi();
@@ -165,7 +166,7 @@ public class SetupWizardActivity extends Activity {
         }
         if (step == 1) {
             if (key.isEmpty()) {
-                toast("请先粘贴 API Key");
+                toast(L.t("请先粘贴 API Key"));
                 return;
             }
             saveApi();
@@ -176,16 +177,16 @@ public class SetupWizardActivity extends Activity {
             return;
         }
         if (model.isEmpty()) {
-            toast("请选择一个模型");
+            toast(L.t("请选择一个模型"));
             return;
         }
         saveApi();
         if (!tested) {
             new android.app.AlertDialog.Builder(this)
-                    .setTitle("还没测试成功")
-                    .setMessage("现在完成也能用，但建议先点一次「测试连接」，确认 Key 和模型都对。要直接完成吗？")
-                    .setPositiveButton("直接完成", (d, w) -> finishWizard(true))
-                    .setNegativeButton("回去测试", null)
+                    .setTitle(L.t("还没测试成功"))
+                    .setMessage(L.t("现在完成也能用，但建议先点一次「测试连接」，确认 Key 和模型都对。要直接完成吗？"))
+                    .setPositiveButton(L.t("直接完成"), (d, w) -> finishWizard(true))
+                    .setNegativeButton(L.t("回去测试"), null)
                     .show();
             return;
         }
@@ -204,17 +205,17 @@ public class SetupWizardActivity extends Activity {
     private void finishWizard(boolean done) {
         prefs.wizardDone = true;
         prefs.save(this);
-        if (done) toast("设置完成，可以开始总结对话了");
+        if (done) toast(L.t("设置完成，可以开始总结对话了"));
         finish();
     }
 
     private void render() {
-        if (step == 0) stepLabel.setText("第 1 步 / 共 3 步 · 选择服务商");
-        else if (step == 1) stepLabel.setText("第 2 步 / 共 3 步 · 填入 Key");
-        else stepLabel.setText("第 3 步 / 共 3 步 · 选模型并测试");
+        if (step == 0) stepLabel.setText(L.t("第 1 步 / 共 3 步 · 选择服务商"));
+        else if (step == 1) stepLabel.setText(L.t("第 2 步 / 共 3 步 · 填入 Key"));
+        else stepLabel.setText(L.t("第 3 步 / 共 3 步 · 选模型并测试"));
 
         prevBtn.setVisibility(step == 0 ? View.GONE : View.VISIBLE);
-        nextBtn.setText(step == 2 ? "完成" : "下一步");
+        nextBtn.setText(step == 2 ? L.t("完成") : L.t("下一步"));
 
         content.removeAllViews();
         baseEdit = null;
@@ -230,24 +231,24 @@ public class SetupWizardActivity extends Activity {
     // ---------------- 第 1 步 ----------------
 
     private void buildProviderStep() {
-        content.addView(Ui.title(this, "先选一个 AI 服务商", p.textPrimary));
-        content.addView(desc("这个 App 不提供中转，也不收你的钱：模型用你自己的账号和 Key。"
-                + "选好后下面会自动填好接口地址，不用手写。", 6));
+        content.addView(Ui.title(this, L.t("先选一个 AI 服务商"), p.textPrimary));
+        content.addView(desc(L.t("这个 App 不提供中转，也不收你的钱：模型用你自己的账号和 Key。")
+                + L.t("选好后下面会自动填好接口地址，不用手写。"), 6));
 
         for (int i = 0; i < Prefs.PROVIDERS.length; i++) {
             final int idx = i;
             content.addView(providerRow(idx), Ui.margins(0, Ui.dp(this, 8), 0, 0));
         }
 
-        content.addView(Ui.label(this, "Base URL（一般不用改）", p.textSecondary));
+        content.addView(Ui.label(this, L.t("Base URL（一般不用改）"), p.textSecondary));
         baseEdit = Ui.input(this, "https://...", p.digitBg, p.textPrimary, p.textSecondary);
         baseEdit.setSingleLine(true);
         baseEdit.setText(base);
         content.addView(baseEdit);
-        content.addView(desc("用中转或代理地址时，直接改这里；地址结尾要带 /v1。", 6));
+        content.addView(desc(L.t("用中转或代理地址时，直接改这里；地址结尾要带 /v1。"), 6));
 
-        content.addView(desc("壁纸说明：应用不内置任何图片，装好就是纯色背景。需要壁纸时，"
-                + "可自行从相册选图，或把下载的 ZIP 包放进手机后在「设置 → 外观 → 导入壁纸包」里导入。", 16));
+        content.addView(desc(L.t("壁纸说明：应用不内置任何图片，装好就是纯色背景。需要壁纸时，")
+                + L.t("可自行从相册选图，或把下载的 ZIP 包放进手机后在「设置 → 外观 → 导入壁纸包」里导入。"), 16));
     }
 
     private View providerRow(final int idx) {
@@ -259,7 +260,7 @@ public class SetupWizardActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView name = Ui.text(this, Prefs.PROVIDERS[idx], 15, p.textPrimary);
+        TextView name = Ui.text(this, L.t(Prefs.PROVIDERS[idx]), 15, p.textPrimary);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         texts.addView(name);
         TextView sub = Ui.text(this, PROVIDER_DESC[idx], 12, p.textSecondary);
@@ -297,9 +298,9 @@ public class SetupWizardActivity extends Activity {
     // ---------------- 第 2 步 ----------------
 
     private void buildKeyStep() {
-        content.addView(Ui.title(this, "粘贴你的 API Key", p.textPrimary));
-        content.addView(desc("Key 只保存在这台手机上（应用私有目录），不上传任何服务器，"
-                + "也不会经过我这边。换手机或卸载应用后需要重新填。", 6));
+        content.addView(Ui.title(this, L.t("粘贴你的 API Key"), p.textPrimary));
+        content.addView(desc(L.t("Key 只保存在这台手机上（应用私有目录），不上传任何服务器，")
+                + L.t("也不会经过我这边。换手机或卸载应用后需要重新填。"), 6));
 
         keyEdit = Ui.input(this, "sk-...", p.digitBg, p.textPrimary, p.textSecondary);
         keyEdit.setSingleLine(true);
@@ -310,26 +311,26 @@ public class SetupWizardActivity extends Activity {
 
         String page = KEY_PAGES[provider];
         if (!page.isEmpty()) {
-            TextView where = Ui.text(this, "还没有 Key？点这里去 " + Prefs.PROVIDERS[provider]
-                    + " 后台创建一个 →", 13, p.primary);
+            TextView where = Ui.text(this, L.t("还没有 Key？点这里去 ") + L.t(Prefs.PROVIDERS[provider])
+                    + L.t(" 后台创建一个 →"), 13, p.primary);
             where.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
             where.setOnClickListener(v -> openUrl(page));
             content.addView(where);
         }
 
-        content.addView(desc("创建后整串复制（一般以 sk- 开头），粘贴到上面输入框。"
-                + "如果粘贴进来前后多了空格，没关系，会自动去掉。", 4));
+        content.addView(desc(L.t("创建后整串复制（一般以 sk- 开头），粘贴到上面输入框。")
+                + L.t("如果粘贴进来前后多了空格，没关系，会自动去掉。"), 4));
     }
 
     // ---------------- 第 3 步 ----------------
 
     private void buildModelStep() {
-        content.addView(Ui.title(this, "选择模型并测试", p.textPrimary));
-        content.addView(desc("先用下面这步测一下：地址、Key、模型名三者都对，才说明能正常总结。", 6));
+        content.addView(Ui.title(this, L.t("选择模型并测试"), p.textPrimary));
+        content.addView(desc(L.t("先用下面这步测一下：地址、Key、模型名三者都对，才说明能正常总结。"), 6));
 
-        content.addView(Ui.label(this, "模型", p.textSecondary));
+        content.addView(Ui.label(this, L.t("模型"), p.textSecondary));
         if (models.isEmpty()) {
-            modelEdit = Ui.input(this, "例如 deepseek-chat", p.digitBg, p.textPrimary, p.textSecondary);
+            modelEdit = Ui.input(this, L.t("例如 deepseek-chat"), p.digitBg, p.textPrimary, p.textSecondary);
             modelEdit.setSingleLine(true);
             modelEdit.setText(model);
             content.addView(modelEdit);
@@ -354,17 +355,17 @@ public class SetupWizardActivity extends Activity {
             content.addView(modelSpinner);
         }
 
-        statusText = Ui.text(this, fetching ? "正在获取模型列表…"
-                : (models.isEmpty() ? "没拿到模型列表，可以手动填模型名" : "已获取 " + models.size() + " 个模型"),
+        statusText = Ui.text(this, fetching ? L.t("正在获取模型列表…")
+                : (models.isEmpty() ? L.t("没拿到模型列表，可以手动填模型名") : L.t("已获取 ") + models.size() + L.t(" 个模型")),
                 13, p.textSecondary);
         statusText.setPadding(0, Ui.dp(this, 10), 0, 0);
         content.addView(statusText);
 
-        Button test = Ui.button(this, "测试连接", p.funcBg, p.funcText, p.ripple);
+        Button test = Ui.button(this, L.t("测试连接"), p.funcBg, p.funcText, p.ripple);
         test.setOnClickListener(v -> {
             capture();
             if (model.isEmpty()) {
-                toast("先填一个模型名");
+                toast(L.t("先填一个模型名"));
                 return;
             }
             saveApi();
@@ -374,7 +375,7 @@ public class SetupWizardActivity extends Activity {
         lp.setMargins(0, Ui.dp(this, 14), 0, 0);
         content.addView(test, lp);
 
-        content.addView(desc("测试通过后点「完成」。以后想改 Key 或换模型，可在高级设置里改。", 10));
+        content.addView(desc(L.t("测试通过后点「完成」。以后想改 Key 或换模型，可在高级设置里改。"), 10));
     }
 
     private void fetchModels() {
@@ -407,7 +408,7 @@ public class SetupWizardActivity extends Activity {
                 }
                 if (step == 2) render();
                 if (message != null && statusText != null) {
-                    statusText.setText("获取模型失败：" + message);
+                    statusText.setText(L.t("获取模型失败：") + message);
                     statusText.setTextColor(p.textSecondary);
                 }
             });
@@ -436,7 +437,7 @@ public class SetupWizardActivity extends Activity {
         snapshot.key = key;
         snapshot.model = model;
         if (statusText != null) {
-            statusText.setText("正在测试…");
+            statusText.setText(L.t("正在测试…"));
             statusText.setTextColor(p.textSecondary);
         }
         new Thread(() -> {
@@ -458,13 +459,13 @@ public class SetupWizardActivity extends Activity {
                 if (isFinishing() || statusText == null) return;
                 if (result != null) {
                     tested = true;
-                    String line = "连接成功，模型回复：" + result;
-                    if (bal != null && !bal.contains("暂不支持")) line += "\n" + bal;
-                    statusText.setText(line + "\n点右下角「完成」即可开始使用。");
+                    String line = L.t("连接成功，模型回复：") + result;
+                    if (bal != null && !bal.contains(L.t("暂不支持"))) line += "\n" + bal;
+                    statusText.setText(line + L.t("\n点右下角「完成」即可开始使用。"));
                     statusText.setTextColor(p.primary);
                 } else {
                     tested = false;
-                    statusText.setText("连接失败：" + message);
+                    statusText.setText(L.t("连接失败：") + message);
                     statusText.setTextColor(p.textSecondary);
                 }
             });
@@ -484,7 +485,7 @@ public class SetupWizardActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
-            Toast.makeText(this, "没有可打开网页的应用，地址：" + url, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, L.t("没有可打开网页的应用，地址：") + url, Toast.LENGTH_LONG).show();
         }
     }
 

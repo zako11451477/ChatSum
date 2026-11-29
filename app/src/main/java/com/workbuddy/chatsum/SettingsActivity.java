@@ -49,6 +49,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
+        L.apply(this, L.resolve(prefs.lang));
         p = P.obtain(this, prefs);
 
         getWindow().setStatusBarColor(p.bg);
@@ -76,7 +77,7 @@ public class SettingsActivity extends Activity {
         back.setPadding(0, 0, Ui.dp(this, 16), 0);
         back.setOnClickListener(v -> finish());
         header.addView(back);
-        TextView title = Ui.text(this, "高级设置", 24, p.textPrimary);
+        TextView title = Ui.text(this, L.t("高级设置"), 24, p.textPrimary);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title);
         root.addView(header);
@@ -87,12 +88,23 @@ public class SettingsActivity extends Activity {
         sv.addView(content);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        // ================= 语言 =================
+        LinearLayout langCard = Ui.card(this, p.digitBg);
+        langCard.addView(Ui.title(this, L.t("语言"), p.textPrimary));
+        TextView langDesc = Ui.text(this, L.t("只影响本应用的界面文字，跟随系统时会按系统语言自动选择。"),
+                12, p.textSecondary);
+        langDesc.setPadding(0, Ui.dp(this, 6), 0, 0);
+        langCard.addView(langDesc);
+        langCard.addView(divider());
+        langCard.addView(actionRow(L.t("界面语言"), L.settingName(prefs.lang), this::pickLanguage));
+        content.addView(langCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         // ================= API 设置 =================
         // ================= 外观（主题 / 壁纸） =================
         LinearLayout lookCard = Ui.card(this, p.digitBg);
-        lookCard.addView(Ui.title(this, "外观", p.textPrimary));
+        lookCard.addView(Ui.title(this, L.t("外观"), p.textPrimary));
         TextView lookDesc = Ui.text(this,
-                "主题颜色和壁纸可随时切换，选壁纸后卡片会变半透明。当前：" + Theme.name(prefs.theme),
+                L.t("主题颜色和壁纸可随时切换，选壁纸后卡片会变半透明。当前：") + Theme.name(prefs.theme),
                 12, p.textSecondary);
         lookDesc.setPadding(0, Ui.dp(this, 6), 0, 0);
         lookCard.addView(lookDesc);
@@ -108,7 +120,7 @@ public class SettingsActivity extends Activity {
             lookCard.addView(line, Ui.margins(0, Ui.dp(this, 6), 0, 0));
         }
 
-        lookCard.addView(Ui.label(this, "背景壁纸", p.textSecondary));
+        lookCard.addView(Ui.label(this, L.t("背景壁纸"), p.textSecondary));
         LinearLayout stateLine = new LinearLayout(this);
         stateLine.setOrientation(LinearLayout.HORIZONTAL);
         stateLine.setGravity(Gravity.CENTER_VERTICAL);
@@ -116,7 +128,7 @@ public class SettingsActivity extends Activity {
         TextView wallState = Ui.text(this, wallStateText(), 12, p.textSecondary);
         stateLine.addView(wallState, new LinearLayout.LayoutParams(0, -2, 1f));
         if (prefs.wallpaper != 0) {
-            TextView clear = Ui.text(this, "关闭壁纸", 12, p.primary);
+            TextView clear = Ui.text(this, L.t("关闭壁纸"), 12, p.primary);
             clear.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             clear.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
             GradientDrawable cmask = new GradientDrawable();
@@ -129,29 +141,31 @@ public class SettingsActivity extends Activity {
         lookCard.addView(stateLine);
 
         lookCard.addView(divider());
-        lookCard.addView(actionRow("自定义壁纸",
-                "从相册选图，存到应用私有目录",
+        lookCard.addView(actionRow(L.t("自定义壁纸"),
+                L.t("从相册选图，存到应用私有目录"),
                 this::pickCustomWallpaper));
         lookCard.addView(divider());
-        lookCard.addView(actionRow("导入壁纸包",
-                "选择 ZIP 文件，一次导入多张",
+        lookCard.addView(actionRow(L.t("导入壁纸包"),
+                L.t("选择 ZIP 文件，一次导入多张"),
                 this::pickWallpaperZip));
         final java.io.File[] pkg = pkgFiles();
         if (pkg.length > 0) {
             lookCard.addView(divider());
-            lookCard.addView(actionRow("从壁纸包选择",
-                    "已导入 " + pkg.length + " 张，点这里切换",
+            lookCard.addView(actionRow(L.t("从壁纸包选择"),
+                    L.t("已导入 ") + pkg.length + L.t(" 张，点这里切换"),
                     () -> showPkgPicker(pkg)));
         }
         content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         LinearLayout apiCard = Ui.card(this, p.digitBg);
-        apiCard.addView(Ui.title(this, "接入 API 设置", p.textPrimary));
+        apiCard.addView(Ui.title(this, L.t("接入 API 设置"), p.textPrimary));
 
-        apiCard.addView(Ui.label(this, "API 供应商", p.textSecondary));
+        apiCard.addView(Ui.label(this, L.t("API 供应商"), p.textSecondary));
         Spinner spinner = new Spinner(this);
+        String[] providers = new String[Prefs.PROVIDERS.length];
+        for (int i = 0; i < providers.length; i++) providers[i] = L.t(Prefs.PROVIDERS[i]);
         ArrayAdapter<String> spa = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, Prefs.PROVIDERS);
+                android.R.layout.simple_spinner_item, providers);
         spa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(spa);
         spinner.setSelection(prefs.provider);
@@ -168,11 +182,11 @@ public class SettingsActivity extends Activity {
         keyEdit.setText(prefs.key);
         apiCard.addView(keyEdit);
 
-        apiCard.addView(Ui.label(this, "模型", p.textSecondary));
-        modelEdit = Ui.input(this, "模型名称", p.bg, p.textPrimary, p.textSecondary);
+        apiCard.addView(Ui.label(this, L.t("模型"), p.textSecondary));
+        modelEdit = Ui.input(this, L.t("模型名称"), p.bg, p.textPrimary, p.textSecondary);
         modelEdit.setText(prefs.model);
         apiCard.addView(modelEdit);
-        Button modelsBtn = Ui.button(this, "自动获取模型列表", p.funcBg, p.funcText, p.ripple);
+        Button modelsBtn = Ui.button(this, L.t("自动获取模型列表"), p.funcBg, p.funcText, p.ripple);
         modelsBtn.setOnClickListener(v -> fetchModels());
         LinearLayout.LayoutParams modelsLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
         modelsLp.setMargins(0, Ui.dp(this, 10), 0, 0);
@@ -180,7 +194,7 @@ public class SettingsActivity extends Activity {
 
         LinearLayout balanceRow = Ui.row(this);
         balanceRow.setPadding(0, Ui.dp(this, 16), 0, 0);
-        Button balanceBtn = Ui.button(this, "查询余额", p.opBg, p.opText, p.ripple);
+        Button balanceBtn = Ui.button(this, L.t("查询余额"), p.opBg, p.opText, p.ripple);
         balanceBtn.setOnClickListener(v -> queryBalance());
         balanceRow.addView(balanceBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 44)));
         balanceText = Ui.text(this, "", 13, p.textSecondary);
@@ -188,7 +202,7 @@ public class SettingsActivity extends Activity {
         balanceRow.addView(balanceText, new LinearLayout.LayoutParams(0, -2, 1f));
         apiCard.addView(balanceRow);
 
-        Button wizardBtn = Ui.button(this, "重新运行设置向导", p.funcBg, p.funcText, p.ripple);
+        Button wizardBtn = Ui.button(this, L.t("重新运行设置向导"), p.funcBg, p.funcText, p.ripple);
         wizardBtn.setOnClickListener(v -> {
             syncFromViews();
             prefs.save(this);
@@ -224,22 +238,22 @@ public class SettingsActivity extends Activity {
 
         // ================= Zip 解析设置 =================
         LinearLayout zipCard = Ui.card(this, p.digitBg);
-        zipCard.addView(Ui.title(this, "Zip 解析设置", p.textPrimary));
+        zipCard.addView(Ui.title(this, L.t("Zip 解析设置"), p.textPrimary));
         TextView zipDesc = Ui.text(this,
-                "本地解析已适配 DeepSeek 导出格式；AI 分析可进一步识别未知平台的对话文件与标题，"
-                        + "也可在主界面手动点击「AI 分析 zip 文件结构」。",
+                L.t("本地解析已适配 DeepSeek 导出格式；AI 分析可进一步识别未知平台的对话文件与标题，")
+                        + L.t("也可在主界面手动点击「AI 分析 zip 文件结构」。"),
                 12, p.textSecondary);
         zipDesc.setPadding(0, Ui.dp(this, 8), 0, 0);
         zipCard.addView(zipDesc);
-        Switch autoAi = makeSwitch("上传后自动使用 AI 分析结构", prefs.autoAiAnalyze);
+        Switch autoAi = makeSwitch(L.t("上传后自动使用 AI 分析结构"), prefs.autoAiAnalyze);
         autoAi.setOnCheckedChangeListener((b, checked) -> prefs.autoAiAnalyze = checked);
         zipCard.addView(autoAi, Ui.margins(0, Ui.dp(this, 8), 0, 0));
-        Switch historySwitch = makeSwitch("包含修改前的历史版本（不推荐）", prefs.includeHistory);
+        Switch historySwitch = makeSwitch(L.t("包含修改前的历史版本（不推荐）"), prefs.includeHistory);
         historySwitch.setOnCheckedChangeListener((b, checked) -> prefs.includeHistory = checked);
         zipCard.addView(historySwitch, Ui.margins(0, Ui.dp(this, 4), 0, 0));
         TextView historyDesc = Ui.text(this,
-                "关闭时只总结 current_message_id 对应的最终分支。开启后，被编辑或重新生成替换的旧消息也会总结；"
-                        + "修改通常是为了纠正错误，旧版本可能让总结产生偏差，因此不建议启用。",
+                L.t("关闭时只总结 current_message_id 对应的最终分支。开启后，被编辑或重新生成替换的旧消息也会总结；")
+                        + L.t("修改通常是为了纠正错误，旧版本可能让总结产生偏差，因此不建议启用。"),
                 12, p.textSecondary);
         historyDesc.setPadding(0, 0, 0, Ui.dp(this, 4));
         zipCard.addView(historyDesc);
@@ -247,8 +261,8 @@ public class SettingsActivity extends Activity {
 
         // ================= 提示词设置 =================
         LinearLayout promptCard = Ui.card(this, p.digitBg);
-        promptCard.addView(Ui.title(this, "总结对话提示词设置", p.textPrimary));
-        TextView desc = Ui.text(this, "导入自定义文本文件作为总结提示词；不导入时默认使用内置提示词。",
+        promptCard.addView(Ui.title(this, L.t("总结对话提示词设置"), p.textPrimary));
+        TextView desc = Ui.text(this, L.t("导入自定义文本文件作为总结提示词；不导入时默认使用内置提示词。"),
                 13, p.textSecondary);
         desc.setPadding(0, Ui.dp(this, 8), 0, 0);
         promptCard.addView(desc);
@@ -258,7 +272,7 @@ public class SettingsActivity extends Activity {
 
         LinearLayout btnRow = Ui.row(this);
         btnRow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        Button importBtn = Ui.button(this, "导入自定义文件", p.opBg, p.opText, p.ripple);
+        Button importBtn = Ui.button(this, L.t("导入自定义文件"), p.opBg, p.opText, p.ripple);
         importBtn.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -266,12 +280,12 @@ public class SettingsActivity extends Activity {
             startActivityForResult(i, 3);
         });
         btnRow.addView(importBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 44)));
-        Button resetBtn = Ui.button(this, "恢复内置", p.funcBg, p.funcText, p.ripple);
+        Button resetBtn = Ui.button(this, L.t("恢复内置"), p.funcBg, p.funcText, p.ripple);
         resetBtn.setOnClickListener(v -> {
             prefs.prompt = null;
             prefs.promptName = null;
             updatePromptState();
-            toast("已恢复内置提示词");
+            toast(L.t("已恢复内置提示词"));
         });
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
         resetLp.setMargins(Ui.dp(this, 12), 0, 0, 0);
@@ -281,25 +295,25 @@ public class SettingsActivity extends Activity {
 
         // ================= 风格与迁移设置 =================
         LinearLayout styleCard = Ui.card(this, p.digitBg);
-        styleCard.addView(Ui.title(this, "风格与迁移设置", p.textPrimary));
+        styleCard.addView(Ui.title(this, L.t("风格与迁移设置"), p.textPrimary));
         TextView styleDesc = Ui.text(this,
-                "以下附加区块会写入总结 TXT，方便把文件发到新对话后延续原对话的风格与背景。",
+                L.t("以下附加区块会写入总结 TXT，方便把文件发到新对话后延续原对话的风格与背景。"),
                 12, p.textSecondary);
         styleDesc.setPadding(0, Ui.dp(this, 8), 0, 0);
         styleCard.addView(styleDesc);
-        Switch styleSwitch = makeSwitch("模仿 AI 说话风格", prefs.extractStyle);
+        Switch styleSwitch = makeSwitch(L.t("模仿 AI 说话风格"), prefs.extractStyle);
         styleSwitch.setOnCheckedChangeListener((b, checked) -> prefs.extractStyle = checked);
         styleCard.addView(styleSwitch, Ui.margins(0, Ui.dp(this, 6), 0, 0));
         TextView styleHint = Ui.text(this,
-                "分析最终分支最后几条 AI 回复，提取人设、称呼、语气、口癖、动作描写和回复格式。",
+                L.t("分析最终分支最后几条 AI 回复，提取人设、称呼、语气、口癖、动作描写和回复格式。"),
                 12, p.textSecondary);
         styleCard.addView(styleHint);
-        Switch profileSwitch = makeSwitch("总结提到过的信息", prefs.includeProfile);
+        Switch profileSwitch = makeSwitch(L.t("总结提到过的信息"), prefs.includeProfile);
         profileSwitch.setOnCheckedChangeListener((b, checked) -> prefs.includeProfile = checked);
         styleCard.addView(profileSwitch, Ui.margins(0, Ui.dp(this, 4), 0, 0));
         TextView profileHint = Ui.text(this,
-                "提取明确提到的个人信息、设备型号、偏好、行程安排等；只从最终分支提取，不推测、不采用废弃版本。"
-                        + "可能包含敏感信息，请谨慎分享 TXT。",
+                L.t("提取明确提到的个人信息、设备型号、偏好、行程安排等；只从最终分支提取，不推测、不采用废弃版本。")
+                        + L.t("可能包含敏感信息，请谨慎分享 TXT。"),
                 12, p.textSecondary);
         profileHint.setPadding(0, 0, 0, Ui.dp(this, 4));
         styleCard.addView(profileHint);
@@ -307,16 +321,16 @@ public class SettingsActivity extends Activity {
 
         // ================= 运行与稳定性 =================
         LinearLayout runCard = Ui.card(this, p.digitBg);
-        runCard.addView(Ui.title(this, "运行与稳定性", p.textPrimary));
-        Switch keepAlive = makeSwitch("后台保活（推荐）", prefs.keepAlive);
+        runCard.addView(Ui.title(this, L.t("运行与稳定性"), p.textPrimary));
+        Switch keepAlive = makeSwitch(L.t("后台保活（推荐）"), prefs.keepAlive);
         keepAlive.setOnCheckedChangeListener((b, checked) -> {
             prefs.keepAlive = checked;
             if (checked) requestNotificationPermission();
         });
         runCard.addView(keepAlive, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         TextView runDesc = Ui.text(this,
-                "开启后，总结期间会启动前台服务并持有唤醒锁，降低切换应用或熄屏时网络被系统挂起的概率。"
-                        + "长对话建议保持 App 在前台；总结期间屏幕会自动常亮，网络波动也会自动重试。",
+                L.t("开启后，总结期间会启动前台服务并持有唤醒锁，降低切换应用或熄屏时网络被系统挂起的概率。")
+                        + L.t("长对话建议保持 App 在前台；总结期间屏幕会自动常亮，网络波动也会自动重试。"),
                 12, p.textSecondary);
         runDesc.setPadding(0, Ui.dp(this, 4), 0, 0);
         runCard.addView(runDesc);
@@ -326,12 +340,12 @@ public class SettingsActivity extends Activity {
         batteryState.setPadding(0, Ui.dp(this, 12), 0, 0);
         batteryBox.addView(batteryState);
         TextView batteryHint = Ui.text(this,
-                "如果手机仍会结束后台任务，点下面的按钮。弹窗里是两步：先授权「允许后台运行」，"
-                        + "仍被中断时再按提示到手机设置里把本应用设为完全允许后台。",
+                L.t("如果手机仍会结束后台任务，点下面的按钮。弹窗里是两步：先授权「允许后台运行」，")
+                        + L.t("仍被中断时再按提示到手机设置里把本应用设为完全允许后台。"),
                 12, p.textSecondary);
         batteryHint.setPadding(0, Ui.dp(this, 4), 0, 0);
         batteryBox.addView(batteryHint);
-        Button batteryBtn = Ui.button(this, "打开电池与后台设置", p.funcBg, p.funcText, p.ripple);
+        Button batteryBtn = Ui.button(this, L.t("打开电池与后台设置"), p.funcBg, p.funcText, p.ripple);
         batteryBtn.setOnClickListener(v -> showBatteryDialog());
         LinearLayout.LayoutParams batteryLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
         batteryLp.setMargins(0, Ui.dp(this, 10), 0, 0);
@@ -342,20 +356,20 @@ public class SettingsActivity extends Activity {
 
         // ================= 总结精细度 =================
         LinearLayout detailCard = Ui.card(this, p.digitBg);
-        detailCard.addView(Ui.title(this, "总结精细度", p.textPrimary));
-        Switch detailSwitch = makeSwitch("启用精细度控制", prefs.detailEnabled);
+        detailCard.addView(Ui.title(this, L.t("总结精细度"), p.textPrimary));
+        Switch detailSwitch = makeSwitch(L.t("启用精细度控制"), prefs.detailEnabled);
         detailCard.addView(detailSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         TextView detailRule = Ui.text(this,
-                "开启后用下面三档控制保留多少细节，档位会随总结请求一起发给模型；"
-                        + "关闭则完全沿用原来的总结方式，请求里不会多出任何标签。",
+                L.t("开启后用下面三档控制保留多少细节，档位会随总结请求一起发给模型；")
+                        + L.t("关闭则完全沿用原来的总结方式，请求里不会多出任何标签。"),
                 12, p.textSecondary);
         detailRule.setPadding(0, Ui.dp(this, 4), 0, 0);
         detailCard.addView(detailRule);
 
         final String[] detailDescs = {
-                "只留主线：目标、结论、必须记住的事实。过程、参数、逐日行程压缩成一两句，适合快速回顾。",
-                "主线加重要细节：关键数据、结论、待办逐条保留，寒暄、重复解释和被否决的方案省略。",
-                "尽量完整：时间、地点、金额、型号、链接与逐日行程分别成行；字数上限自动放宽到 1.5 倍。"
+                L.t("只留主线：目标、结论、必须记住的事实。过程、参数、逐日行程压缩成一两句，适合快速回顾。"),
+                L.t("主线加重要细节：关键数据、结论、待办逐条保留，寒暄、重复解释和被否决的方案省略。"),
+                L.t("尽量完整：时间、地点、金额、型号、链接与逐日行程分别成行；字数上限自动放宽到 1.5 倍。")
         };
 
         LinearLayout detailRow = new LinearLayout(this);
@@ -369,7 +383,7 @@ public class SettingsActivity extends Activity {
 
         final TextView[] detailPills = new TextView[3];
         for (int i = 0; i < 3; i++) {
-            TextView pill = Ui.text(this, Prefs.DETAIL_NAMES[i], 14, p.funcText);
+            TextView pill = Ui.text(this, L.t(Prefs.DETAIL_NAMES[i]), 14, p.funcText);
             pill.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
             lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
@@ -400,7 +414,7 @@ public class SettingsActivity extends Activity {
             final int lv = i;
             detailPills[i].setOnClickListener(v -> {
                 if (!prefs.detailEnabled) {
-                    toast("先打开上面的开关，再选档位");
+                    toast(L.t("先打开上面的开关，再选档位"));
                     return;
                 }
                 if (prefs.detail == lv) return;
@@ -419,11 +433,11 @@ public class SettingsActivity extends Activity {
 
         // ================= 分段启用设置 =================
         LinearLayout segCard = Ui.card(this, p.digitBg);
-        segCard.addView(Ui.title(this, "分段启用设置", p.textPrimary));
-        Switch segSwitch = makeSwitch("启用分段总结", prefs.segmentEnabled);
+        segCard.addView(Ui.title(this, L.t("分段启用设置"), p.textPrimary));
+        Switch segSwitch = makeSwitch(L.t("启用分段总结"), prefs.segmentEnabled);
         segCard.addView(segSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         TextView segRule = Ui.text(this,
-                "关闭后不启用分段；但单个 json 文件大于 1 MB 时会强制分段，避免超出模型上下文。",
+                L.t("关闭后不启用分段；但单个 json 文件大于 1 MB 时会强制分段，避免超出模型上下文。"),
                 12, p.textSecondary);
         segRule.setPadding(0, Ui.dp(this, 4), 0, 0);
         segCard.addView(segRule);
@@ -435,10 +449,10 @@ public class SettingsActivity extends Activity {
         segSeek.setMax(19); // 1~20 段
         segSeek.setProgress(Math.min(20, Math.max(1, prefs.segments)) - 1);
         segSeek.setEnabled(prefs.segmentEnabled);
-        segText.setText("总结段数：" + (segSeek.getProgress() + 1) + " 段");
+        segText.setText(L.t("总结段数：") + (segSeek.getProgress() + 1) + L.t(" 段"));
         segSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.segments = v + 1;
-            segText.setText("总结段数：" + prefs.segments + " 段");
+            segText.setText(L.t("总结段数：") + prefs.segments + L.t(" 段"));
         }));
         segCard.addView(segSeek, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         segSwitch.setOnCheckedChangeListener((b, checked) -> {
@@ -449,7 +463,7 @@ public class SettingsActivity extends Activity {
 
         // ================= 总结对话字数设置 =================
         LinearLayout lenCard = Ui.card(this, p.digitBg);
-        lenCard.addView(Ui.title(this, "总结对话字数设置", p.textPrimary));
+        lenCard.addView(Ui.title(this, L.t("总结对话字数设置"), p.textPrimary));
 
         final TextView perSegText = Ui.text(this, "", 14, p.primary);
         perSegText.setPadding(0, Ui.dp(this, 12), 0, 0);
@@ -457,10 +471,10 @@ public class SettingsActivity extends Activity {
         SeekBar perSegSeek = new SeekBar(this);
         perSegSeek.setMax(99); // 100~10000，步进 100
         perSegSeek.setProgress(Math.min(99, Math.max(0, prefs.perSegChars / 100 - 1)));
-        perSegText.setText("每一段总结字数：约 " + prefs.perSegChars + " 字");
+        perSegText.setText(L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
         perSegSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.perSegChars = (v + 1) * 100;
-            perSegText.setText("每一段总结字数：约 " + prefs.perSegChars + " 字");
+            perSegText.setText(L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
         }));
         lenCard.addView(perSegSeek, Ui.margins(0, Ui.dp(this, 4), 0, 0));
 
@@ -470,13 +484,13 @@ public class SettingsActivity extends Activity {
         SeekBar totalSeek = new SeekBar(this);
         totalSeek.setMax(99); // 1000~100000，步进 1000
         totalSeek.setProgress(Math.min(99, Math.max(0, prefs.totalChars / 1000 - 1)));
-        totalText.setText("最后总结总字数：约 " + prefs.totalChars + " 字（用于合并大总结）");
+        totalText.setText(L.t("最后总结总字数：约 ") + prefs.totalChars + L.t(" 字（用于合并大总结）"));
         totalSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.totalChars = (v + 1) * 1000;
-            totalText.setText("最后总结总字数：约 " + prefs.totalChars + " 字（用于合并大总结）");
+            totalText.setText(L.t("最后总结总字数：约 ") + prefs.totalChars + L.t(" 字（用于合并大总结）"));
         }));
         lenCard.addView(totalSeek, Ui.margins(0, Ui.dp(this, 4), 0, 0));
-        TextView lenNote = Ui.text(this, "字数要求通过 <output_length> 标签发给模型，为软约束，模型会尽量遵守。",
+        TextView lenNote = Ui.text(this, L.t("字数要求通过 <output_length> 标签发给模型，为软约束，模型会尽量遵守。"),
                 12, p.textSecondary);
         lenNote.setPadding(0, Ui.dp(this, 8), 0, 0);
         lenCard.addView(lenNote);
@@ -484,13 +498,13 @@ public class SettingsActivity extends Activity {
 
         // ================= 分段合并设置 =================
         LinearLayout mergeCard = Ui.card(this, p.digitBg);
-        mergeCard.addView(Ui.title(this, "分段合并设置", p.textPrimary));
-        Switch mergeSwitch = makeSwitch("合并为大总结", prefs.mergeResults);
+        mergeCard.addView(Ui.title(this, L.t("分段合并设置"), p.textPrimary));
+        Switch mergeSwitch = makeSwitch(L.t("合并为大总结"), prefs.mergeResults);
         mergeSwitch.setOnCheckedChangeListener((b, checked) -> prefs.mergeResults = checked);
         mergeCard.addView(mergeSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         TextView mergeDesc = Ui.text(this,
-                "开启后：模型先逐段总结对话，再把各段总结合并为一个大总结（受总字数约束）。\n"
-                        + "关闭后：仅把各段总结按顺序拼接。",
+                L.t("开启后：模型先逐段总结对话，再把各段总结合并为一个大总结（受总字数约束）。\n")
+                        + L.t("关闭后：仅把各段总结按顺序拼接。"),
                 12, p.textSecondary);
         mergeDesc.setPadding(0, Ui.dp(this, 4), 0, 0);
         mergeCard.addView(mergeDesc);
@@ -498,29 +512,29 @@ public class SettingsActivity extends Activity {
 
         // ================= 关于 / GitHub =================
         LinearLayout aboutCard = Ui.card(this, p.digitBg);
-        aboutCard.addView(Ui.title(this, "关于", p.textPrimary));
+        aboutCard.addView(Ui.title(this, L.t("关于"), p.textPrimary));
         String ver = "0.6";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        TextView aboutName = Ui.text(this, "对话总结 ChatSum · v" + ver, 12, p.textSecondary);
+        TextView aboutName = Ui.text(this, L.t("对话总结 ChatSum · v") + ver, 12, p.textSecondary);
         aboutName.setPadding(0, Ui.dp(this, 6), 0, 0);
         aboutCard.addView(aboutName);
         TextView aboutDesc = Ui.text(this,
-                "代码、更新日志和最新安装包都在 GitHub。手机打不开时，可换浏览器或稍后再试。",
+                L.t("代码、更新日志和最新安装包都在 GitHub。手机打不开时，可换浏览器或稍后再试。"),
                 12, p.textSecondary);
         aboutDesc.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
         aboutCard.addView(aboutDesc);
 
         aboutCard.addView(divider());
-        aboutCard.addView(linkRow("我的 GitHub 主页", "github.com/zako11451477",
+        aboutCard.addView(linkRow(L.t("我的 GitHub 主页"), "github.com/zako11451477",
                 "https://github.com/zako11451477"));
         aboutCard.addView(divider());
-        aboutCard.addView(linkRow("项目主页", "github.com/zako11451477/ChatSum",
+        aboutCard.addView(linkRow(L.t("项目主页"), "github.com/zako11451477/ChatSum",
                 "https://github.com/zako11451477/ChatSum"));
         aboutCard.addView(divider());
-        aboutCard.addView(linkRow("下载最新版本", "releases 页面，含 APK 与教程视频",
+        aboutCard.addView(linkRow(L.t("下载最新版本"), L.t("releases 页面，含 APK 与教程视频"),
                 "https://github.com/zako11451477/ChatSum/releases/latest"));
         content.addView(aboutCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 24)));
 
@@ -531,8 +545,31 @@ public class SettingsActivity extends Activity {
 
     // ================= 关于页链接 =================
 
-    private View divider() {
-        View v = new View(this);
+    /** 语言切换：改完立刻重建界面，不用重启应用。 */
+    private void pickLanguage() {
+        final String[] codes = {"system", "zh", "zh-TW", "en", "ja", "ru"};
+        final String[] items = {L.t("跟随系统"), "简体中文", "繁體中文", "English", "日本語", "Русский"};
+        int cur = 0;
+        for (int i = 0; i < codes.length; i++) {
+            if (codes[i].equals(prefs.lang)) {
+                cur = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(L.t("界面语言"))
+                .setSingleChoiceItems(items, cur, (d, which) -> {
+                    prefs.lang = codes[which];
+                    prefs.save(this);
+                    L.apply(this, L.resolve(prefs.lang));
+                    d.dismiss();
+                    recreate();
+                })
+                .setNegativeButton(L.t("取消"), null)
+                .show();
+    }
+
+    private View divider() {        View v = new View(this);
         v.setBackgroundColor(Theme.withAlpha(p.textSecondary, 0x24));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 0.7f)));
         lp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
@@ -594,8 +631,8 @@ public class SettingsActivity extends Activity {
     }
 
     private String wallStateText() {
-        if (prefs.wallpaper == 1) return "当前：已启用壁纸";
-        return "当前：无壁纸（纯色背景）";
+        if (prefs.wallpaper == 1) return L.t("当前：已启用壁纸");
+        return L.t("当前：无壁纸（纯色背景）");
     }
 
     /** 自定义壁纸：走系统文件选择器，不申请存储权限。 */
@@ -606,7 +643,7 @@ public class SettingsActivity extends Activity {
         try {
             startActivityForResult(it, 4);
         } catch (Exception e) {
-            toast("没有可用的相册或文件管理应用");
+            toast(L.t("没有可用的相册或文件管理应用"));
         }
     }
 
@@ -654,13 +691,13 @@ public class SettingsActivity extends Activity {
         try {
             startActivityForResult(it, 5);
         } catch (Exception e) {
-            toast("没有可用的文件管理应用");
+            toast(L.t("没有可用的文件管理应用"));
         }
     }
 
     /** 解压放到后台线程，压缩包可能有几十 MB。 */
     private void importWallpaperZip(final Uri uri) {
-        toast("正在解压壁纸包…");
+        toast(L.t("正在解压壁纸包…"));
         new Thread(() -> {
             String err = null;
             java.io.File[] files = new java.io.File[0];
@@ -674,11 +711,11 @@ public class SettingsActivity extends Activity {
             final java.io.File[] ffiles = files;
             runOnUiThread(() -> {
                 if (ferr != null) {
-                    toast("导入失败：" + ferr);
+                    toast(L.t("导入失败：") + ferr);
                     return;
                 }
                 if (ffiles.length == 0) {
-                    toast("这个 ZIP 里没有找到 JPG / PNG / WebP 图片");
+                    toast(L.t("这个 ZIP 里没有找到 JPG / PNG / WebP 图片"));
                     return;
                 }
                 showPkgPicker(ffiles);
@@ -695,15 +732,15 @@ public class SettingsActivity extends Activity {
                 num = String.valueOf(Integer.parseInt(num));
             } catch (Exception ignored) {
             }
-            names[i] = "壁纸 " + num;
+            names[i] = L.t("壁纸 ") + num;
         }
         android.widget.ListView list = new android.widget.ListView(this);
         list.setDivider(null);
         list.setAdapter(new PkgAdapter(files, names));
         final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("选择一张作为壁纸（共 " + files.length + " 张）")
+                .setTitle(L.t("选择一张作为壁纸（共 ") + files.length + L.t(" 张）"))
                 .setView(list)
-                .setNegativeButton("取消", null)
+                .setNegativeButton(L.t("取消"), null)
                 .create();
         list.setOnItemClickListener((parent, view, position, id) -> {
             dlg.dismiss();
@@ -718,10 +755,10 @@ public class SettingsActivity extends Activity {
             prefs.wallPath = dest.getAbsolutePath();
             prefs.wallpaper = 1;
             prefs.save(this);
-            toast("已应用壁纸");
+            toast(L.t("已应用壁纸"));
             recreate();
         } catch (Exception e) {
-            toast("应用失败：" + e.getMessage());
+            toast(L.t("应用失败：") + e.getMessage());
         }
     }
 
@@ -818,7 +855,7 @@ public class SettingsActivity extends Activity {
                 android.content.ClipboardManager cm =
                         (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url));
-                Toast.makeText(this, "没有可打开网页的应用，链接已复制", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, L.t("没有可打开网页的应用，链接已复制"), Toast.LENGTH_LONG).show();
             } catch (Exception ignored) {
                 Toast.makeText(this, url, Toast.LENGTH_LONG).show();
             }
@@ -839,8 +876,8 @@ public class SettingsActivity extends Activity {
 
     private String batteryStatusLine() {
         return ignoringBatteryOpt()
-                ? "当前状态：已不受电池优化限制 ✓"
-                : "当前状态：仍受电池优化限制，长时间总结可能被系统挂断";
+                ? L.t("当前状态：已不受电池优化限制 ✓")
+                : L.t("当前状态：仍受电池优化限制，长时间总结可能被系统挂断");
     }
 
     private void refreshBatteryState() {
@@ -877,7 +914,7 @@ public class SettingsActivity extends Activity {
         boxBg.setCornerRadius(Ui.dp(this, 24));
         box.setBackground(boxBg);
 
-        TextView title = Ui.text(this, "后台运行设置", 18, p.textPrimary);
+        TextView title = Ui.text(this, L.t("后台运行设置"), 18, p.textPrimary);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         box.addView(title);
 
@@ -886,15 +923,15 @@ public class SettingsActivity extends Activity {
         status.setPadding(0, Ui.dp(this, 6), 0, 0);
         box.addView(status);
 
-        box.addView(stepLabel("第 1 步 · 先点这里授权"));
-        TextView s1 = Ui.text(this, "系统会弹出「是否允许在后台运行」的授权框，选「允许」即可。",
+        box.addView(stepLabel(L.t("第 1 步 · 先点这里授权")));
+        TextView s1 = Ui.text(this, L.t("系统会弹出「是否允许在后台运行」的授权框，选「允许」即可。"),
                 13, p.textSecondary);
         s1.setPadding(0, Ui.dp(this, 4), 0, 0);
         box.addView(s1);
 
         final Dialog[] holder = new Dialog[1];
         Button allowBtn = Ui.button(this,
-                ignoringBatteryOpt() ? "已允许 ✓（点此重新检查）" : "允许后台运行",
+                ignoringBatteryOpt() ? L.t("已允许 ✓（点此重新检查）") : L.t("允许后台运行"),
                 p.primary, p.onPrimary, p.ripple);
         allowBtn.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
@@ -904,27 +941,27 @@ public class SettingsActivity extends Activity {
         allowLp.setMargins(0, Ui.dp(this, 10), 0, 0);
         box.addView(allowBtn, allowLp);
 
-        box.addView(stepLabel("第 2 步 · 仍被中断时手动设置"));
+        box.addView(stepLabel(L.t("第 2 步 · 仍被中断时手动设置")));
         TextView s2 = Ui.text(this,
-                "如果总结还是被打断，说明系统有自己的一套耗电管理（各品牌位置不同，只能自己进设置里找）。"
-                        + "找到后把「对话总结」设为完全允许后台：",
+                L.t("如果总结还是被打断，说明系统有自己的一套耗电管理（各品牌位置不同，只能自己进设置里找）。")
+                        + L.t("找到后把「对话总结」设为完全允许后台："),
                 13, p.textSecondary);
         s2.setPadding(0, Ui.dp(this, 4), 0, 0);
         box.addView(s2);
 
         TextView paths = Ui.text(this,
-                "OPPO / 一加 / realme\n"
-                        + "设置 → 电池 → 应用耗电管理 → 对话总结 → 完全允许后台行为\n\n"
-                        + "小米 / 红米\n"
-                        + "设置 → 应用设置 → 应用管理 → 对话总结 → 省电策略 → 无限制\n\n"
-                        + "华为 / 荣耀\n"
-                        + "设置 → 电池 → 应用启动管理 → 对话总结 → 关闭「自动管理」并全部允许\n\n"
+                L.t("OPPO / 一加 / realme\n")
+                        + L.t("设置 → 电池 → 应用耗电管理 → 对话总结 → 完全允许后台行为\n\n")
+                        + L.t("小米 / 红米\n")
+                        + L.t("设置 → 应用设置 → 应用管理 → 对话总结 → 省电策略 → 无限制\n\n")
+                        + L.t("华为 / 荣耀\n")
+                        + L.t("设置 → 电池 → 应用启动管理 → 对话总结 → 关闭「自动管理」并全部允许\n\n")
                         + "vivo / iQOO\n"
-                        + "设置 → 电池 → 后台耗电管理 → 对话总结 → 允许后台高耗电\n\n"
-                        + "三星\n"
-                        + "设置 → 电池 → 后台使用限制 → 从「休眠应用」中移除\n\n"
-                        + "其他安卓\n"
-                        + "设置 → 应用 → 对话总结 → 电池 → 不受限制",
+                        + L.t("设置 → 电池 → 后台耗电管理 → 对话总结 → 允许后台高耗电\n\n")
+                        + L.t("三星\n")
+                        + L.t("设置 → 电池 → 后台使用限制 → 从「休眠应用」中移除\n\n")
+                        + L.t("其他安卓\n")
+                        + L.t("设置 → 应用 → 对话总结 → 电池 → 不受限制"),
                 12, p.textPrimary);
         paths.setLineSpacing(Ui.dp(this, 3), 1.15f);
         int pp = Ui.dp(this, 14);
@@ -937,7 +974,7 @@ public class SettingsActivity extends Activity {
         pathsLp.setMargins(0, Ui.dp(this, 10), 0, 0);
         box.addView(paths, pathsLp);
 
-        TextView openApp = Ui.text(this, "打开本应用的系统设置页（从这里进电池）", 13, p.primary);
+        TextView openApp = Ui.text(this, L.t("打开本应用的系统设置页（从这里进电池）"), 13, p.primary);
         openApp.setPadding(0, Ui.dp(this, 14), 0, 0);
         openApp.setOnClickListener(v -> {
             if (holder[0] != null) holder[0].dismiss();
@@ -946,12 +983,12 @@ public class SettingsActivity extends Activity {
                 i.setData(Uri.parse("package:" + getPackageName()));
                 startActivity(i);
             } catch (Exception e) {
-                toast("无法打开应用设置，请手动进入系统设置查找");
+                toast(L.t("无法打开应用设置，请手动进入系统设置查找"));
             }
         });
         box.addView(openApp);
 
-        TextView close = Ui.text(this, "关闭", 14, p.textSecondary);
+        TextView close = Ui.text(this, L.t("关闭"), 14, p.textSecondary);
         close.setGravity(android.view.Gravity.CENTER);
         close.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));
         close.setOnClickListener(v -> {
@@ -987,7 +1024,7 @@ public class SettingsActivity extends Activity {
     /** 直接弹系统授权框（最可靠）。 */
     private void requestIgnoreBattery() {
         if (ignoringBatteryOpt()) {
-            toast("已经是「不受电池优化限制」状态");
+            toast(L.t("已经是「不受电池优化限制」状态"));
             refreshBatteryState();
             return;
         }
@@ -1010,7 +1047,7 @@ public class SettingsActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS));
             } catch (Exception e2) {
-                toast("无法打开系统设置，请手动进入 设置 → 电池");
+                toast(L.t("无法打开系统设置，请手动进入 设置 → 电池"));
             }
         }
     }
@@ -1039,7 +1076,7 @@ public class SettingsActivity extends Activity {
         int size = Ui.dp(this, 40);
         cell.addView(dot, new LinearLayout.LayoutParams(size, size));
 
-        TextView name = Ui.text(this, Theme.NAMES[idx], 11,
+        TextView name = Ui.text(this, L.t(Theme.NAMES[idx]), 11,
                 sel ? p.primary : p.textSecondary);
         if (sel) name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -1047,7 +1084,7 @@ public class SettingsActivity extends Activity {
 
         cell.setOnClickListener(v -> {
             if (key.equals(prefs.theme)) {
-                toast("已经是「" + Theme.name(key) + "」");
+                toast(L.t("已经是「") + Theme.name(key) + "」");
                 return;
             }
             prefs.theme = key;
@@ -1090,23 +1127,23 @@ public class SettingsActivity extends Activity {
 
     private void updatePromptState() {
         promptState.setText(prefs.prompt == null
-                ? "当前：内置提示词"
-                : "当前：自定义 · " + prefs.promptName);
+                ? L.t("当前：内置提示词")
+                : L.t("当前：自定义 · ") + prefs.promptName);
     }
 
     private void queryBalance() {
         syncFromViews();
         if (prefs.key.trim().isEmpty()) {
-            toast("请先填写 API Key");
+            toast(L.t("请先填写 API Key"));
             return;
         }
-        balanceText.setText("查询中…");
+        balanceText.setText(L.t("查询中…"));
         new Thread(() -> {
             try {
                 final String r = Summarizer.balance(prefs);
                 runOnUiThread(() -> balanceText.setText(r));
             } catch (Exception e) {
-                runOnUiThread(() -> balanceText.setText("查询失败：" + e.getMessage()));
+                runOnUiThread(() -> balanceText.setText(L.t("查询失败：") + e.getMessage()));
             }
         }).start();
     }
@@ -1114,30 +1151,30 @@ public class SettingsActivity extends Activity {
     private void fetchModels() {
         syncFromViews();
         if (prefs.key.trim().isEmpty()) {
-            toast("请先填写 API Key");
+            toast(L.t("请先填写 API Key"));
             return;
         }
         if (prefs.base.trim().isEmpty()) {
-            toast("请先填写 Base URL");
+            toast(L.t("请先填写 Base URL"));
             return;
         }
-        toast("正在获取模型列表…");
+        toast(L.t("正在获取模型列表…"));
         new Thread(() -> {
             try {
                 final java.util.ArrayList<String> ids = Summarizer.models(prefs);
                 runOnUiThread(() -> {
                     String[] items = ids.toArray(new String[0]);
                     new android.app.AlertDialog.Builder(this)
-                            .setTitle("选择模型（共 " + ids.size() + " 个）")
+                            .setTitle(L.t("选择模型（共 ") + ids.size() + L.t(" 个）"))
                             .setItems(items, (d, which) -> {
                                 modelEdit.setText(items[which]);
-                                toast("已选择 " + items[which]);
+                                toast(L.t("已选择 ") + items[which]);
                             })
-                            .setNegativeButton("取消", null)
+                            .setNegativeButton(L.t("取消"), null)
                             .show();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast("获取模型列表失败：" + e.getMessage()));
+                runOnUiThread(() -> toast(L.t("获取模型列表失败：") + e.getMessage()));
             }
         }).start();
     }
@@ -1168,7 +1205,7 @@ public class SettingsActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == 10 && grantResults.length > 0
                 && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-            toast("未允许通知：后台保活仍会尝试运行，但通知栏不显示状态");
+            toast(L.t("未允许通知：后台保活仍会尝试运行，但通知栏不显示状态"));
         }
     }
 
@@ -1195,15 +1232,15 @@ public class SettingsActivity extends Activity {
                 }
                 r.close();
                 if (sb.toString().trim().isEmpty()) {
-                    toast("文件内容为空");
+                    toast(L.t("文件内容为空"));
                     return;
                 }
                 prefs.prompt = sb.toString().trim();
                 prefs.promptName = displayName(uri);
                 updatePromptState();
-                toast("已导入自定义提示词");
+                toast(L.t("已导入自定义提示词"));
             } catch (Exception e) {
-                toast("导入失败：" + e.getMessage());
+                toast(L.t("导入失败：") + e.getMessage());
             }
         }
     }
@@ -1215,13 +1252,13 @@ public class SettingsActivity extends Activity {
         try {
             java.io.File dir = new java.io.File(getFilesDir(), "wall");
             if (!dir.exists() && !dir.mkdirs()) {
-                toast("无法创建壁纸目录");
+                toast(L.t("无法创建壁纸目录"));
                 return;
             }
             java.io.File dest = new java.io.File(dir, "active_" + System.currentTimeMillis() + ".img");
             in = getContentResolver().openInputStream(uri);
             if (in == null) {
-                toast("无法读取这张图片");
+                toast(L.t("无法读取这张图片"));
                 return;
             }
             out = new java.io.FileOutputStream(dest);
@@ -1252,16 +1289,16 @@ public class SettingsActivity extends Activity {
             android.graphics.BitmapFactory.decodeFile(dest.getAbsolutePath(), probe);
             if (probe.outWidth <= 0 || probe.outHeight <= 0) {
                 dest.delete();
-                toast("这张图无法解码，换一张试试");
+                toast(L.t("这张图无法解码，换一张试试"));
                 return;
             }
             prefs.wallPath = dest.getAbsolutePath();
             prefs.wallpaper = 1;
             prefs.save(this);
-            toast("已应用自定义壁纸");
+            toast(L.t("已应用自定义壁纸"));
             recreate();
         } catch (Exception e) {
-            toast("设置失败：" + e.getMessage());
+            toast(L.t("设置失败：") + e.getMessage());
         } finally {
             try {
                 if (in != null) in.close();
@@ -1282,7 +1319,7 @@ public class SettingsActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "文件";
+        return L.t("文件");
     }
 
     private void toast(String s) {
