@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material You 基线紫 · 浅色（Android 12 以下或动态取色不可用时使用） -->
+    <color name="bg">#FFFBFE</color>
+    <color name="text_primary">#1C1B1F</color>
+    <color name="text_secondary">#49454F</color>
+    <color name="digit_bg">#F3EDF7</color>
+    <color name="digit_text">#1C1B1F</color>
+    <color name="func_bg">#E8DEF8</color>
+    <color name="func_text">#1D192B</color>
+    <color name="op_bg">#EADDFF</color>
+    <color name="op_text">#21005D</color>
+    <color name="primary">#6750A4</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="ripple">#1A000000</color>
+</resources>

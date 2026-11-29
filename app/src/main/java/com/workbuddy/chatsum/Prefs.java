@@ -1,0 +1,91 @@
+package com.workbuddy.chatsum;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** 全部设置，SharedPreferences 持久化。 */
+class Prefs {
+
+    static final String[] PROVIDERS = {"OpenAI", "DeepSeek", "Kimi (Moonshot)", "智谱 GLM", "自定义"};
+    static final String[] BASES = {
+            "https://api.openai.com/v1",
+            "https://api.deepseek.com/v1",
+            "https://api.moonshot.cn/v1",
+            "https://open.bigmodel.cn/api/paas/v4",
+            ""
+    };
+    static final String[] MODELS = {"gpt-4o-mini", "deepseek-chat", "moonshot-v1-8k", "glm-4-flash", ""};
+
+    static final String DEFAULT_PROMPT =
+            "你是对话总结助手。请根据用户消息中的标签指令总结 AI 对话记录：\n"
+                    + "- 提炼主要话题与目标、关键结论与重要信息；普通聊天没有实际任务时写“无明确待办事项”\n"
+                    + "- 只有用户明确提出且直到所给内容结束都没有收到任何回应的请求，才能列为未回应；"
+                    + "不得把剧情发展、情感诉求或对未来请求的猜测列为待办\n"
+                    + "- 当前最终分支代表现状；已废弃历史版本只用于说明修改过程，不得把旧错误或旧结论当作当前事实\n"
+                    + "- 用简洁中文分点输出，遵守 <output_length> 标签的字数要求\n"
+                    + "- 只总结所给内容本身，不要评论内容是否完整，不要复述原文，不要编造后续倾向";
+
+    int provider = 1;
+    String base = BASES[1];
+    String key = "";
+    String model = MODELS[1];
+    String prompt;
+    String promptName;
+
+    boolean autoAiAnalyze = false; // 上传后自动 AI 分析 zip 结构
+    boolean includeHistory = false; // 包含已废弃的修改历史（不推荐）
+
+    boolean extractStyle = false;  // 提取最终分支末尾的 AI 说话风格
+    boolean includeProfile = false; // 提取最终分支明确提到的用户信息、偏好与计划
+
+    boolean segmentEnabled = true; // 分段启用开关
+    int segments = 1;              // 段数 1~20
+    int perSegChars = 600;         // 每段总结字数 100~10000
+    int totalChars = 3000;         // 合并大总结总字数 1000~100000
+    boolean mergeResults = true;   // 分段合并为大总结
+
+    static Prefs load(Context c) {
+        SharedPreferences sp = c.getSharedPreferences("cfg", Context.MODE_PRIVATE);
+        Prefs p = new Prefs();
+        p.provider = sp.getInt("provider", 1);
+        p.base = sp.getString("base", BASES[p.provider]);
+        p.key = sp.getString("key", "");
+        p.model = sp.getString("model", MODELS[p.provider]);
+        p.prompt = sp.getString("prompt", null);
+        p.promptName = sp.getString("promptName", null);
+        p.autoAiAnalyze = sp.getBoolean("autoAiAnalyze", false);
+        p.includeHistory = sp.getBoolean("includeHistory", false);
+        p.extractStyle = sp.getBoolean("extractStyle", false);
+        p.includeProfile = sp.getBoolean("includeProfile", false);
+        p.segmentEnabled = sp.getBoolean("segmentEnabled", true);
+        p.segments = sp.getInt("segments", 1);
+        p.perSegChars = sp.getInt("perSegChars", 600);
+        p.totalChars = sp.getInt("totalChars", 3000);
+        p.mergeResults = sp.getBoolean("mergeResults", true);
+        return p;
+    }
+
+    void save(Context c) {
+        c.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                .putInt("provider", provider)
+                .putString("base", base)
+                .putString("key", key)
+                .putString("model", model)
+                .putString("prompt", prompt)
+                .putString("promptName", promptName)
+                .putBoolean("autoAiAnalyze", autoAiAnalyze)
+                .putBoolean("includeHistory", includeHistory)
+                .putBoolean("extractStyle", extractStyle)
+                .putBoolean("includeProfile", includeProfile)
+                .putBoolean("segmentEnabled", segmentEnabled)
+                .putInt("segments", segments)
+                .putInt("perSegChars", perSegChars)
+                .putInt("totalChars", totalChars)
+                .putBoolean("mergeResults", mergeResults)
+                .apply();
+    }
+
+    String effectivePrompt() {
+        return prompt == null || prompt.trim().isEmpty() ? DEFAULT_PROMPT : prompt;
+    }
+}
