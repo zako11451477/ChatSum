@@ -162,7 +162,8 @@ app/src/main/java/com/workbuddy/chatsum/
 ├── ZipParser.java          # ZIP 解析、消息树回溯与正文提取
 ├── Summarizer.java         # OpenAI 兼容 API 与标签化请求
 ├── Prefs.java              # 本地设置与默认提示词
-├── Theme.java              # 主题配色与壁纸
+├── Theme.java              # 主题配色与壁纸解码
+├── WallpaperZip.java       # 壁纸包解压与切换（不在包内放图）
 ├── SummaryKeepAliveService.java  # 总结期间的前台保活服务
 └── Ui.java                 # Material You 风格原生 UI 组件
 ```
