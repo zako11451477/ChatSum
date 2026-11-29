@@ -6,7 +6,7 @@
 
 无需解压 ZIP，勾选需要的对话，即可通过 OpenAI 兼容接口生成总结、提取说话风格与关键信息，并按对话导出 TXT。
 
-[下载 APK](https://github.com/zako11451477/ChatSum/releases/latest) · [使用说明](#快速上手) · [构建源码](#从源码构建) · [问题反馈](https://github.com/zako11451477/ChatSum/issues)
+[下载 APK](https://github.com/zako11451477/ChatSum/releases/latest) · [视频教程](#视频教程) · [使用说明](#快速上手) · [构建源码](#从源码构建) · [问题反馈](https://github.com/zako11451477/ChatSum/issues)
 
 [![Release](https://img.shields.io/github/v/release/zako11451477/ChatSum?display_name=tag)](https://github.com/zako11451477/ChatSum/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/zako11451477/ChatSum/releases/latest)
@@ -37,6 +37,7 @@ DeepSeek 的数据导出包含完整消息树、修改分支和思维链，直�
 - 支持 AI 分析 ZIP 结构，辅助识别对话与标题。
 - 每个对话导出为独立 TXT 文件。
 - Material You 风格界面，支持深色模式与 Android 12+ 动态取色。
+- 五种配色主题与两张内置壁纸，可随时切换（浅色/深色各自独立）。
 
 ## 下载与安装
 
@@ -47,6 +48,12 @@ DeepSeek 的数据导出包含完整消息树、修改分支和思维链，直�
 **系统要求：** Android 7.0（API 24）及以上，目标平台为 Android 16（API 36）。
 
 当前发布的是使用 **debug 签名**的测试构建，适合个人试用与功能验证。后续若切换为正式签名，可能需要先卸载旧测试版。
+
+## 视频教程
+
+视频不随源码或 APK 分发，托管在 Releases 中：[`ChatSum-tutorial-720p.mp4`](https://github.com/zako11451477/ChatSum/releases/latest)。
+
+> 视频未经剪辑、一镜到底，中途有较多闲聊与口误，仅作娱乐性参考。实际操作请以 App 内界面和本文档为准。
 
 ## 快速上手
 
@@ -119,13 +126,14 @@ app/src/main/java/com/workbuddy/chatsum/
 ├── ZipParser.java          # ZIP 解析、消息树回溯与正文提取
 ├── Summarizer.java         # OpenAI 兼容 API 与标签化请求
 ├── Prefs.java              # 本地设置与默认提示词
+├── Theme.java              # 主题配色与壁纸
+├── SummaryKeepAliveService.java  # 总结期间的前台保活服务
 └── Ui.java                 # Material You 风格原生 UI 组件
 ```
 
 ## 后续计划
 
-- 更新应用图标与项目截图。
-- 添加视频使用教程。
+- 补充界面截图与更完整的使用文档。
 - 根据实际使用反馈继续改进总结准确性与导出体验。
 
 ## 参与贡献

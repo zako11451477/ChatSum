@@ -7,8 +7,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -94,6 +97,21 @@ class Ui {
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
         return l;
+    }
+
+    /** 有壁纸时把内容叠在图片上，并加一层遮罩保证文字可读。 */
+    static View withWallpaper(Context c, View content, int resId, int bg, boolean night) {
+        if (resId == 0) return content;
+        FrameLayout frame = new FrameLayout(c);
+        ImageView iv = new ImageView(c);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setImageResource(resId);
+        frame.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        View scrim = new View(c);
+        scrim.setBackgroundColor(Theme.withAlpha(bg, night ? 0xB8 : 0x86));
+        frame.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        return frame;
     }
 
     static TextView label(Context c, String s, int color) {

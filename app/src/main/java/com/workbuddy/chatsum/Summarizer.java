@@ -6,20 +6,51 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
+import java.net.ProtocolException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.UnknownHostException;
+import java.util.Locale;
 
 /** OpenAI 兼容接口调用（chat/completions），以及部分供应商的余额查询。 */
 class Summarizer {
 
+    private static final int MAX_ATTEMPTS = 4; // 首次请求 + 3 次重试
+    private static final long[] RETRY_DELAYS_MS = {2000, 5000, 10000};
+
+    /** 网络断开、DNS 失败、超时或 5xx 连续重试后仍失败。 */
+    static class NetworkException extends Exception {
+        NetworkException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    interface RetryListener {
+        void onRetry(int retryNumber, int maxRetries, long delayMs, String reason);
+    }
+
     /** 单个对话的总结，同步方法，请在子线程调用。 */
     static String chat(Prefs p, String dialogue) throws Exception {
-        return chatWithSystem(p, p.effectivePrompt(), dialogue);
+        return chat(p, dialogue, null);
+    }
+
+    static String chat(Prefs p, String dialogue, RetryListener listener) throws Exception {
+        return chatWithSystem(p, p.effectivePrompt(), dialogue, listener);
     }
 
     /** 使用独立系统提示词的迁移信息提取任务。 */
     static String chatWithSystem(Prefs p, String systemPrompt, String userContent) throws Exception {
+        return chatWithSystem(p, systemPrompt, userContent, null);
+    }
+
+    static String chatWithSystem(Prefs p, String systemPrompt, String userContent,
+                                 RetryListener listener) throws Exception {
         JSONObject body = new JSONObject();
         body.put("model", p.model);
         JSONArray messages = new JSONArray();
@@ -28,7 +59,8 @@ class Summarizer {
         body.put("messages", messages);
         body.put("stream", false);
 
-        String resp = request("POST", trimSlash(p.base) + "/chat/completions", p.key, body.toString());
+        String resp = request("POST", trimSlash(p.base) + "/chat/completions",
+                p.key, body.toString(), listener);
         JSONObject json = new JSONObject(resp);
         return json.getJSONArray("choices")
                 .getJSONObject(0)
@@ -40,10 +72,10 @@ class Summarizer {
     /** 余额查询：按 Base URL 自动识别供应商；DeepSeek 响应无 data 包裹，做兼容解析。 */
     static String balance(Prefs p) throws Exception {
         String base = trimSlash(p.base);
-        String lower = base.toLowerCase();
+        String lower = base.toLowerCase(Locale.ROOT);
         if (lower.contains("deepseek")) {
             String root = base.endsWith("/v1") ? base.substring(0, base.length() - 3) : base;
-            String resp = request("GET", root + "/user/balance", p.key, null);
+            String resp = request("GET", root + "/user/balance", p.key, null, null);
             JSONObject json = new JSONObject(resp);
             JSONObject data = json.optJSONObject("data") != null ? json.optJSONObject("data") : json;
             JSONArray infos = data.getJSONArray("balance_infos");
@@ -57,7 +89,7 @@ class Summarizer {
             return "账户余额：" + sb;
         }
         if (lower.contains("moonshot")) {
-            String resp = request("GET", base + "/users/me/balance", p.key, null);
+            String resp = request("GET", base + "/users/me/balance", p.key, null, null);
             JSONObject json = new JSONObject(resp);
             JSONObject data = json.optJSONObject("data") != null ? json.optJSONObject("data") : json;
             return "账户余额：¥" + data.optString("available_balance");
@@ -91,13 +123,17 @@ class Summarizer {
         return sb.toString();
     }
 
-    static String featureTags(Prefs p) {
-        return "<features include_history=\"" + p.includeHistory
-                + "\" extract_style=\"" + p.extractStyle
-                + "\" include_profile=\"" + p.includeProfile + "\"/>\n"
-                + (p.includeHistory
+    /** 正常总结/合并只需历史分支策略；风格和画像由独立请求完成，避免每段重复生成。 */
+    static String summaryTags(Prefs p) {
+        return p.includeHistory
                 ? "<history_policy>区分当前最终分支与已废弃版本；旧版本仅用于说明修改，不得作为当前事实。</history_policy>"
-                : "<history_policy>仅总结最终生效分支。</history_policy>");
+                : "<history_policy>仅总结最终生效分支。</history_policy>";
+    }
+
+    static String mergeTags(Prefs p) {
+        return summaryTags(p)
+                + "\n<merge_policy>合并各段时保留明确事实；同一事实在不同段落冲突时并列标注，"
+                + "不得用推测覆盖用户陈述，也不得把缺少的内容补成事实。</merge_policy>";
     }
 
     /** AI 分析 zip 结构：识别哪些文件是对话、标题是什么。返回模型原始文本。 */
@@ -114,14 +150,15 @@ class Summarizer {
         messages.put(new JSONObject().put("role", "user").put("content", sample));
         body.put("messages", messages);
         body.put("stream", false);
-        String resp = request("POST", trimSlash(p.base) + "/chat/completions", p.key, body.toString());
+        String resp = request("POST", trimSlash(p.base) + "/chat/completions",
+                p.key, body.toString(), null);
         return new JSONObject(resp).getJSONArray("choices")
                 .getJSONObject(0).getJSONObject("message").getString("content").trim();
     }
 
     /** 拉取供应商模型列表（OpenAI 兼容 GET /models）。 */
     static java.util.ArrayList<String> models(Prefs p) throws Exception {
-        String resp = request("GET", trimSlash(p.base) + "/models", p.key, null);
+        String resp = request("GET", trimSlash(p.base) + "/models", p.key, null, null);
         JSONArray data = new JSONObject(resp).getJSONArray("data");
         java.util.ArrayList<String> ids = new java.util.ArrayList<>();
         for (int i = 0; i < data.length(); i++) {
@@ -136,45 +173,201 @@ class Summarizer {
         return ids;
     }
 
-    private static String request(String method, String url, String key, String body) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestMethod(method);
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(120000);
-        conn.setRequestProperty("Authorization", "Bearer " + key);
-        conn.setRequestProperty("Accept", "application/json");
-        if (body != null) {
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            OutputStream os = conn.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.close();
+    private static String request(String method, String url, String key, String body,
+                                  RetryListener listener) throws Exception {
+        Exception last = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            try {
+                return requestOnce(method, url, key, body);
+            } catch (Exception e) {
+                if (!isRetryable(e)) throw e;
+                last = e;
+                if (attempt >= MAX_ATTEMPTS) break;
+
+                long delay = RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)];
+                if (listener != null) {
+                    listener.onRetry(attempt, MAX_ATTEMPTS - 1, delay, retryReason(e));
+                }
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new Exception("请求已取消", ie);
+                }
+            }
         }
-        int code = conn.getResponseCode();
-        InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        String resp = readAll(in);
-        conn.disconnect();
-        if (code >= 400) {
-            String shortBody = resp == null ? "" : resp.replaceAll("\\s+", " ");
-            if (shortBody.length() > 200) shortBody = shortBody.substring(0, 200);
-            throw new Exception("HTTP " + code + "：" + shortBody);
+
+        int retries = MAX_ATTEMPTS - 1;
+        if (last instanceof HttpException) {
+            throw new Exception("模型服务请求失败（已自动重试 " + retries + " 次）："
+                    + last.getMessage(), last);
         }
-        return resp;
+        throw networkFailure(last, url, retries);
+    }
+
+    private static String requestOnce(String method, String url, String key, String body)
+            throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(120000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Authorization", "Bearer " + key);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "ChatSum/Android");
+            // 网络切换后不复用可能已经失效的 keep-alive 连接。
+            conn.setRequestProperty("Connection", "close");
+            if (body != null) {
+                byte[] bytes = body.getBytes("UTF-8");
+                conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bytes);
+                }
+            }
+            int code = conn.getResponseCode();
+            InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String resp = readAll(in);
+            if (code >= 400) throw new HttpException(code, resp);
+            return resp;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static boolean isRetryable(Throwable e) {
+        if (e instanceof HttpException) {
+            int code = ((HttpException) e).code;
+            return code == 408 || code == 425 || code == 429 || code >= 500;
+        }
+        if (e instanceof MalformedURLException || e instanceof ProtocolException) return false;
+        // DNS 失败、连接中断、TLS 握手失败、读取超时等都属于可恢复网络错误。
+        return e instanceof UnknownHostException
+                || e instanceof SocketTimeoutException
+                || e instanceof ConnectException
+                || e instanceof SocketException
+                || e instanceof InterruptedIOException
+                || e instanceof javax.net.ssl.SSLException
+                || e instanceof java.io.EOFException
+                || e instanceof java.io.IOException;
+    }
+
+    static boolean isNetworkFailure(Throwable e) {
+        Throwable cur = e;
+        while (cur != null) {
+            if (cur instanceof NetworkException) return true;
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static NetworkException networkFailure(Exception e, String url, int retries) {
+        Throwable root = rootCause(e);
+        String host = hostOf(url);
+        String where = host.isEmpty() ? "" : "（" + host + "）";
+        String reason;
+        if (root instanceof UnknownHostException) {
+            reason = "无法解析服务器地址" + where;
+        } else if (root instanceof SocketTimeoutException
+                || root instanceof InterruptedIOException) {
+            reason = "连接超时" + where;
+        } else if (root instanceof SocketException
+                || root instanceof ConnectException
+                || root instanceof java.io.EOFException) {
+            reason = "网络连接被中断" + where;
+        } else if (root instanceof javax.net.ssl.SSLException) {
+            reason = "安全连接失败" + where;
+        } else {
+            reason = "网络请求失败" + where;
+        }
+        return new NetworkException(reason + "。已自动重试 " + retries
+                + " 次，请检查网络、DNS 或 VPN 后再次开始总结。", e);
+    }
+
+    private static String retryReason(Exception e) {
+        if (e instanceof HttpException) {
+            return ((HttpException) e).code == 429 ? "请求过于频繁" : "模型服务暂时不可用";
+        }
+        Throwable root = rootCause(e);
+        if (root instanceof UnknownHostException) return "DNS 解析失败";
+        if (root instanceof SocketTimeoutException
+                || root instanceof InterruptedIOException) return "连接超时";
+        if (root instanceof javax.net.ssl.SSLException) return "安全连接中断";
+        return "网络连接中断";
+    }
+
+    private static Throwable rootCause(Throwable e) {
+        Throwable cur = e;
+        while (cur.getCause() != null && cur.getCause() != cur) cur = cur.getCause();
+        return cur;
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String host = new URL(url).getHost();
+            return host == null ? "" : host;
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static String readAll(InputStream in) throws Exception {
         if (in == null) return "";
-        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = r.readLine()) != null) sb.append(line);
-        r.close();
-        return sb.toString();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            return sb.toString();
+        }
     }
 
     private static String trimSlash(String s) {
         String t = s == null ? "" : s.trim();
         while (t.endsWith("/")) t = t.substring(0, t.length() - 1);
         return t;
+    }
+
+    private static class HttpException extends Exception {
+        final int code;
+
+        HttpException(int code, String body) {
+            super(httpMessage(code, body));
+            this.code = code;
+        }
+
+        private static String httpMessage(int code, String body) {
+            String hint;
+            switch (code) {
+                case 400:
+                    hint = "请求参数有误";
+                    break;
+                case 401:
+                    hint = "API Key 无效或未授权";
+                    break;
+                case 402:
+                    hint = "账户余额不足";
+                    break;
+                case 403:
+                    hint = "请求被供应商拒绝";
+                    break;
+                case 404:
+                    hint = "接口地址或模型不存在";
+                    break;
+                case 408:
+                    hint = "服务器等待请求超时";
+                    break;
+                case 429:
+                    hint = "请求过于频繁";
+                    break;
+                default:
+                    hint = code >= 500 ? "模型服务暂时不可用" : "接口请求失败";
+            }
+            String detail = body == null ? "" : body.replaceAll("\\s+", " ").trim();
+            if (detail.length() > 300) detail = detail.substring(0, 300) + "…";
+            return hint + "（HTTP " + code + "）" + (detail.isEmpty() ? "" : "：" + detail);
+        }
     }
 }

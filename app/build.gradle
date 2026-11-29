@@ -10,8 +10,8 @@ android {
         applicationId 'com.workbuddy.chatsum'
         minSdk 24
         targetSdk 36
-        versionCode 5
-        versionName '0.5'
+        versionCode 6
+        versionName '0.55'
     }
 }
 // 零第三方依赖：原生组件 + 系统内置 org.json / java.util.zip / HttpURLConnection

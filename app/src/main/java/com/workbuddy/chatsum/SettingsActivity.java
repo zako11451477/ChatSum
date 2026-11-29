@@ -1,19 +1,27 @@
 package com.workbuddy.chatsum;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -32,14 +40,14 @@ public class SettingsActivity extends Activity {
     private P p;
     private Prefs prefs;
     private EditText baseEdit, keyEdit, modelEdit;
-    private TextView balanceText, promptState;
+    private TextView balanceText, promptState, batteryState;
     private final boolean[] spinnerInit = {false};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
-        p = P.obtain(this);
+        p = P.obtain(this, prefs);
 
         getWindow().setStatusBarColor(p.bg);
         getWindow().setNavigationBarColor(p.bg);
@@ -53,7 +61,7 @@ public class SettingsActivity extends Activity {
         final int pad = Ui.dp(this, 20);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.bg);
+        root.setBackgroundColor(p.wallpaper == 0 ? p.bg : 0x00000000);
         root.setPadding(pad, pad, pad, pad);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
@@ -78,6 +86,35 @@ public class SettingsActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // ================= API 设置 =================
+        // ================= 外观（主题 / 壁纸） =================
+        LinearLayout lookCard = Ui.card(this, p.digitBg);
+        lookCard.addView(Ui.title(this, "外观", p.textPrimary));
+        TextView lookDesc = Ui.text(this,
+                "主题颜色和壁纸可随时切换，选壁纸后卡片会变半透明。当前：" + Theme.name(prefs.theme),
+                12, p.textSecondary);
+        lookDesc.setPadding(0, Ui.dp(this, 6), 0, 0);
+        lookCard.addView(lookDesc);
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                int idx = r * 3 + col;
+                if (idx >= Theme.KEYS.length) break;
+                line.addView(themeCell(idx), new LinearLayout.LayoutParams(0, -2, 1f));
+            }
+            lookCard.addView(line, Ui.margins(0, Ui.dp(this, 6), 0, 0));
+        }
+
+        lookCard.addView(Ui.label(this, "背景壁纸", p.textSecondary));
+        LinearLayout wallRow = new LinearLayout(this);
+        wallRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 3; i++) {
+            wallRow.addView(wallCell(i), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        lookCard.addView(wallRow);
+        content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         LinearLayout apiCard = Ui.card(this, p.digitBg);
         apiCard.addView(Ui.title(this, "接入 API 设置", p.textPrimary));
 
@@ -228,6 +265,41 @@ public class SettingsActivity extends Activity {
         styleCard.addView(profileHint);
         content.addView(styleCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
+        // ================= 运行与稳定性 =================
+        LinearLayout runCard = Ui.card(this, p.digitBg);
+        runCard.addView(Ui.title(this, "运行与稳定性", p.textPrimary));
+        Switch keepAlive = makeSwitch("后台保活（推荐）", prefs.keepAlive);
+        keepAlive.setOnCheckedChangeListener((b, checked) -> {
+            prefs.keepAlive = checked;
+            if (checked) requestNotificationPermission();
+        });
+        runCard.addView(keepAlive, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+        TextView runDesc = Ui.text(this,
+                "开启后，总结期间会启动前台服务并持有唤醒锁，降低切换应用或熄屏时网络被系统挂起的概率。"
+                        + "长对话建议保持 App 在前台；总结期间屏幕会自动常亮，网络波动也会自动重试。",
+                12, p.textSecondary);
+        runDesc.setPadding(0, Ui.dp(this, 4), 0, 0);
+        runCard.addView(runDesc);
+        LinearLayout batteryBox = new LinearLayout(this);
+        batteryBox.setOrientation(LinearLayout.VERTICAL);
+        batteryState = Ui.text(this, "", 12, p.textSecondary);
+        batteryState.setPadding(0, Ui.dp(this, 12), 0, 0);
+        batteryBox.addView(batteryState);
+        TextView batteryHint = Ui.text(this,
+                "如果手机仍会结束后台任务，点下面的按钮。弹窗里是两步：先授权「允许后台运行」，"
+                        + "仍被中断时再按提示到手机设置里把本应用设为完全允许后台。",
+                12, p.textSecondary);
+        batteryHint.setPadding(0, Ui.dp(this, 4), 0, 0);
+        batteryBox.addView(batteryHint);
+        Button batteryBtn = Ui.button(this, "打开电池与后台设置", p.funcBg, p.funcText, p.ripple);
+        batteryBtn.setOnClickListener(v -> showBatteryDialog());
+        LinearLayout.LayoutParams batteryLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
+        batteryLp.setMargins(0, Ui.dp(this, 10), 0, 0);
+        batteryBox.addView(batteryBtn, batteryLp);
+        runCard.addView(batteryBox);
+        refreshBatteryState();
+        content.addView(runCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         // ================= 分段启用设置 =================
         LinearLayout segCard = Ui.card(this, p.digitBg);
         segCard.addView(Ui.title(this, "分段启用设置", p.textPrimary));
@@ -308,7 +380,277 @@ public class SettingsActivity extends Activity {
         content.addView(mergeCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 8)));
 
         updatePromptState();
-        setContentView(root);
+        setContentView(Ui.withWallpaper(this, root,
+                Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
+    }
+
+    // ================= 电池与后台 =================
+
+    /** 是否已被系统纳入电池优化白名单。 */
+    private boolean ignoringBatteryOpt() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String batteryStatusLine() {
+        return ignoringBatteryOpt()
+                ? "当前状态：已不受电池优化限制 ✓"
+                : "当前状态：仍受电池优化限制，长时间总结可能被系统挂断";
+    }
+
+    private void refreshBatteryState() {
+        if (batteryState != null) {
+            batteryState.setText(batteryStatusLine());
+            batteryState.setTextColor(ignoringBatteryOpt() ? p.primary : p.textSecondary);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshBatteryState();
+    }
+
+    private void showBatteryDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, pad, pad, pad);
+        GradientDrawable boxBg = new GradientDrawable();
+        boxBg.setColor(p.digitBg);
+        boxBg.setCornerRadius(Ui.dp(this, 24));
+        box.setBackground(boxBg);
+
+        TextView title = Ui.text(this, "后台运行设置", 18, p.textPrimary);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        box.addView(title);
+
+        TextView status = Ui.text(this, batteryStatusLine(), 13,
+                ignoringBatteryOpt() ? p.primary : p.textSecondary);
+        status.setPadding(0, Ui.dp(this, 6), 0, 0);
+        box.addView(status);
+
+        box.addView(stepLabel("第 1 步 · 先点这里授权"));
+        TextView s1 = Ui.text(this, "系统会弹出「是否允许在后台运行」的授权框，选「允许」即可。",
+                13, p.textSecondary);
+        s1.setPadding(0, Ui.dp(this, 4), 0, 0);
+        box.addView(s1);
+
+        final Dialog[] holder = new Dialog[1];
+        Button allowBtn = Ui.button(this,
+                ignoringBatteryOpt() ? "已允许 ✓（点此重新检查）" : "允许后台运行",
+                p.primary, p.onPrimary, p.ripple);
+        allowBtn.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            requestIgnoreBattery();
+        });
+        LinearLayout.LayoutParams allowLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
+        allowLp.setMargins(0, Ui.dp(this, 10), 0, 0);
+        box.addView(allowBtn, allowLp);
+
+        box.addView(stepLabel("第 2 步 · 仍被中断时手动设置"));
+        TextView s2 = Ui.text(this,
+                "如果总结还是被打断，说明系统有自己的一套耗电管理（各品牌位置不同，只能自己进设置里找）。"
+                        + "找到后把「对话总结」设为完全允许后台：",
+                13, p.textSecondary);
+        s2.setPadding(0, Ui.dp(this, 4), 0, 0);
+        box.addView(s2);
+
+        TextView paths = Ui.text(this,
+                "OPPO / 一加 / realme\n"
+                        + "设置 → 电池 → 应用耗电管理 → 对话总结 → 完全允许后台行为\n\n"
+                        + "小米 / 红米\n"
+                        + "设置 → 应用设置 → 应用管理 → 对话总结 → 省电策略 → 无限制\n\n"
+                        + "华为 / 荣耀\n"
+                        + "设置 → 电池 → 应用启动管理 → 对话总结 → 关闭「自动管理」并全部允许\n\n"
+                        + "vivo / iQOO\n"
+                        + "设置 → 电池 → 后台耗电管理 → 对话总结 → 允许后台高耗电\n\n"
+                        + "三星\n"
+                        + "设置 → 电池 → 后台使用限制 → 从「休眠应用」中移除\n\n"
+                        + "其他安卓\n"
+                        + "设置 → 应用 → 对话总结 → 电池 → 不受限制",
+                12, p.textPrimary);
+        paths.setLineSpacing(Ui.dp(this, 3), 1.15f);
+        int pp = Ui.dp(this, 14);
+        paths.setPadding(pp, pp, pp, pp);
+        GradientDrawable pathsBg = new GradientDrawable();
+        pathsBg.setColor(p.bg);
+        pathsBg.setCornerRadius(Ui.dp(this, 16));
+        paths.setBackground(pathsBg);
+        LinearLayout.LayoutParams pathsLp = new LinearLayout.LayoutParams(-1, -2);
+        pathsLp.setMargins(0, Ui.dp(this, 10), 0, 0);
+        box.addView(paths, pathsLp);
+
+        TextView openApp = Ui.text(this, "打开本应用的系统设置页（从这里进电池）", 13, p.primary);
+        openApp.setPadding(0, Ui.dp(this, 14), 0, 0);
+        openApp.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            try {
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception e) {
+                toast("无法打开应用设置，请手动进入系统设置查找");
+            }
+        });
+        box.addView(openApp);
+
+        TextView close = Ui.text(this, "关闭", 14, p.textSecondary);
+        close.setGravity(android.view.Gravity.CENTER);
+        close.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));
+        close.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        box.addView(close);
+
+        ScrollView dialogScroll = new ScrollView(this);
+        dialogScroll.addView(box);
+        Dialog dlg = new AlertDialog.Builder(this).setView(dialogScroll).create();
+        holder[0] = dlg;
+        dlg.show();
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            int m = Ui.dp(this, 24);
+            w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.5f);
+            w.getDecorView().setPadding(m, m, m, m);
+        }
+    }
+
+    /** 弹窗里的步骤小标题，用主色区分。 */
+    private TextView stepLabel(String s) {
+        TextView t = Ui.text(this, s, 13, p.primary);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setPadding(0, Ui.dp(this, 18), 0, 0);
+        return t;
+    }
+
+    /** 直接弹系统授权框（最可靠）。 */
+    private void requestIgnoreBattery() {
+        if (ignoringBatteryOpt()) {
+            toast("已经是「不受电池优化限制」状态");
+            refreshBatteryState();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        openNativeBatteryList();
+    }
+
+    private void openNativeBatteryList() {
+        try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Exception e2) {
+                toast("无法打开系统设置，请手动进入 设置 → 电池");
+            }
+        }
+    }
+
+    /** 主题色块：圆点 + 名称，点击立即生效。 */
+    private View themeCell(final int idx) {
+        final String key = Theme.KEYS[idx];
+        final boolean sel = key.equals(prefs.theme);
+
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+
+        View dot = new View(this);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        if (Theme.AUTO.equals(key)) {
+            gd.setColors(new int[]{0xFF6C4EB8, 0xFF2F7FA8, 0xFF2E8B57});
+            gd.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        } else {
+            gd.setColor(Theme.swatch(key, p.night));
+        }
+        if (sel) gd.setStroke(Ui.dp(this, 3), p.textPrimary);
+        dot.setBackground(gd);
+        int size = Ui.dp(this, 40);
+        cell.addView(dot, new LinearLayout.LayoutParams(size, size));
+
+        TextView name = Ui.text(this, Theme.NAMES[idx], 11,
+                sel ? p.primary : p.textSecondary);
+        if (sel) name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        name.setPadding(0, Ui.dp(this, 6), 0, 0);
+        cell.addView(name);
+
+        cell.setOnClickListener(v -> {
+            if (key.equals(prefs.theme)) {
+                toast("已经是「" + Theme.name(key) + "」");
+                return;
+            }
+            prefs.theme = key;
+            prefs.save(this);
+            recreate();
+        });
+        return cell;
+    }
+
+    /** 壁纸选项：无 / 壁纸一 / 壁纸二，带缩略预览。 */
+    private View wallCell(final int which) {
+        final boolean sel = prefs.wallpaper == which;
+
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+
+        int h = Ui.dp(this, 96);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(Ui.dp(this, 14));
+        gd.setColor(p.funcBg);
+        if (sel) gd.setStroke(Ui.dp(this, 3), p.primary);
+
+        if (which == 0) {
+            TextView none = Ui.text(this, "无", 13, p.textSecondary);
+            none.setGravity(android.view.Gravity.CENTER);
+            none.setBackground(gd);
+            cell.addView(none, new LinearLayout.LayoutParams(-1, h));
+        } else {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setImageResource(Theme.wallpaperRes(which));
+            iv.setBackground(gd);
+            iv.setClipToOutline(true);
+            cell.addView(iv, new LinearLayout.LayoutParams(-1, h));
+        }
+
+        String[] names = {"无", "壁纸 1", "壁纸 2"};
+        TextView name = Ui.text(this, names[which], 11,
+                sel ? p.primary : p.textSecondary);
+        if (sel) name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        name.setPadding(0, Ui.dp(this, 6), 0, 0);
+        cell.addView(name);
+
+        cell.setOnClickListener(v -> {
+            if (prefs.wallpaper == which) {
+                toast(which == 0 ? "已关闭壁纸" : "已经是这张壁纸");
+                return;
+            }
+            prefs.wallpaper = which;
+            prefs.save(this);
+            recreate();
+        });
+        return cell;
     }
 
     private Switch makeSwitch(String label, boolean checked) {
@@ -407,6 +749,23 @@ public class SettingsActivity extends Activity {
         syncFromViews();
         prefs.save(this);
         super.onPause();
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 10);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 10 && grantResults.length > 0
+                && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            toast("未允许通知：后台保活仍会尝试运行，但通知栏不显示状态");
+        }
     }
 
     @Override

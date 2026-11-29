@@ -5,31 +5,37 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 
-/** Material You 配色：Android 12+ 动态取色，低版本回退到内置基线紫。 */
+/** 配色：可选五套主题 / 跟随系统动态取色；开启壁纸时卡片自动半透明。 */
 class P {
     int bg, textPrimary, textSecondary;
     int digitBg, digitText, funcBg, funcText, opBg, opText;
     int primary, onPrimary, ripple;
     boolean night;
+    int wallpaper; // 0 无 / 1 壁纸一 / 2 壁纸二
 
-    static P obtain(Context c) {
+    static P obtain(Context c, Prefs prefs) {
         P p = new P();
         p.night = (c.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        p.bg = c.getColor(R.color.bg);
-        p.textPrimary = c.getColor(R.color.text_primary);
-        p.textSecondary = c.getColor(R.color.text_secondary);
-        p.digitBg = c.getColor(R.color.digit_bg);
-        p.digitText = c.getColor(R.color.digit_text);
-        p.funcBg = c.getColor(R.color.func_bg);
-        p.funcText = c.getColor(R.color.func_text);
-        p.opBg = c.getColor(R.color.op_bg);
-        p.opText = c.getColor(R.color.op_text);
-        p.primary = c.getColor(R.color.primary);
-        p.onPrimary = c.getColor(R.color.on_primary);
-        p.ripple = c.getColor(R.color.ripple);
+        p.wallpaper = prefs == null ? 0 : prefs.wallpaper;
 
-        if (Build.VERSION.SDK_INT >= 31) {
+        String key = prefs == null ? Theme.AUTO : prefs.theme;
+        int[] pal = Theme.palette(key, p.night);
+
+        if (pal != null) {
+            p.bg = pal[0];
+            p.digitBg = pal[1];
+            p.textPrimary = pal[2];
+            p.textSecondary = pal[3];
+            p.primary = pal[4];
+            p.onPrimary = pal[5];
+            p.funcBg = pal[6];
+            p.funcText = pal[7];
+            p.opBg = pal[8];
+            p.opText = pal[9];
+            p.digitText = pal[2];
+            p.ripple = p.night ? 0x33FFFFFF : 0x33000000;
+        } else if (Build.VERSION.SDK_INT >= 31) {
             if (!p.night) {
                 p.bg = c.getColor(android.R.color.system_neutral1_10);
                 p.textPrimary = c.getColor(android.R.color.system_neutral1_900);
@@ -55,6 +61,29 @@ class P {
                 p.primary = c.getColor(android.R.color.system_accent1_200);
                 p.onPrimary = c.getColor(android.R.color.system_accent1_800);
             }
+            p.ripple = p.night ? 0x33FFFFFF : 0x33000000;
+        } else {
+            // 低版本且手动选了「跟随系统」时，回退到紫罗兰
+            int[] fb = Theme.palette("violet", p.night);
+            p.bg = fb[0];
+            p.digitBg = fb[1];
+            p.textPrimary = fb[2];
+            p.textSecondary = fb[3];
+            p.primary = fb[4];
+            p.onPrimary = fb[5];
+            p.funcBg = fb[6];
+            p.funcText = fb[7];
+            p.opBg = fb[8];
+            p.opText = fb[9];
+            p.digitText = fb[2];
+            p.ripple = p.night ? 0x33FFFFFF : 0x33000000;
+        }
+
+        if (p.wallpaper > 0) {
+            // 卡片半透明，让壁纸透出来；其余颜色保持一致
+            p.digitBg = Theme.withAlpha(p.digitBg, 0xE2);
+            p.funcBg = Theme.withAlpha(p.funcBg, 0xF2);
+            p.opBg = Theme.withAlpha(p.opBg, 0xF2);
         }
         return p;
     }

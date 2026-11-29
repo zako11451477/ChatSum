@@ -22,6 +22,8 @@ class Prefs {
                     + "- 只有用户明确提出且直到所给内容结束都没有收到任何回应的请求，才能列为未回应；"
                     + "不得把剧情发展、情感诉求或对未来请求的猜测列为待办\n"
                     + "- 当前最终分支代表现状；已废弃历史版本只用于说明修改过程，不得把旧错误或旧结论当作当前事实\n"
+                    + "- 用户明确陈述的事实优先于 AI 的推算或推测；两者冲突时标注“存在不一致”，按时间或语境并列说明，不得擅自取舍\n"
+                    + "- 年龄、年级、住址、设备、行程等个人信息只在有明确依据时保留，不要把角色设定当成用户现实信息\n"
                     + "- 用简洁中文分点输出，遵守 <output_length> 标签的字数要求\n"
                     + "- 只总结所给内容本身，不要评论内容是否完整，不要复述原文，不要编造后续倾向";
 
@@ -43,6 +45,9 @@ class Prefs {
     int perSegChars = 600;         // 每段总结字数 100~10000
     int totalChars = 3000;         // 合并大总结总字数 1000~100000
     boolean mergeResults = true;   // 分段合并为大总结
+    boolean keepAlive = true;      // 总结时启用前台服务与唤醒锁，降低后台断网概率
+    String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
+    int wallpaper = 0;             // 0 无壁纸 / 1 壁纸一 / 2 壁纸二
 
     static Prefs load(Context c) {
         SharedPreferences sp = c.getSharedPreferences("cfg", Context.MODE_PRIVATE);
@@ -62,6 +67,9 @@ class Prefs {
         p.perSegChars = sp.getInt("perSegChars", 600);
         p.totalChars = sp.getInt("totalChars", 3000);
         p.mergeResults = sp.getBoolean("mergeResults", true);
+        p.keepAlive = sp.getBoolean("keepAlive", true);
+        p.theme = sp.getString("theme", Theme.AUTO);
+        p.wallpaper = sp.getInt("wallpaper", 0);
         return p;
     }
 
@@ -82,6 +90,9 @@ class Prefs {
                 .putInt("perSegChars", perSegChars)
                 .putInt("totalChars", totalChars)
                 .putBoolean("mergeResults", mergeResults)
+                .putBoolean("keepAlive", keepAlive)
+                .putString("theme", theme)
+                .putInt("wallpaper", wallpaper)
                 .apply();
     }
 

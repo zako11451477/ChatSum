@@ -13,6 +13,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -50,17 +51,23 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private final ArrayList<ZipParser.Conv> convs = new ArrayList<>();
     private final ArrayList<Result> results = new ArrayList<>();
+    private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
+    private volatile boolean summaryRunning;
     private BaseAdapter adapter;
     private TextView uploadInfo, progressText, emptyHint;
     private ProgressBar bar;
     private EditText fileName;
     private Button startBtn, aiBtn;
+    private String appliedTheme;
+    private int appliedWallpaper;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
-        p = P.obtain(this);
+        p = P.obtain(this, prefs);
+        appliedTheme = prefs.theme;
+        appliedWallpaper = prefs.wallpaper;
 
         getWindow().setStatusBarColor(p.bg);
         getWindow().setNavigationBarColor(p.bg);
@@ -74,7 +81,7 @@ public class MainActivity extends Activity {
         final int pad = Ui.dp(this, 20);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.bg);
+        root.setBackgroundColor(p.wallpaper == 0 ? p.bg : 0x00000000);
         root.setPadding(pad, pad, pad, pad);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
@@ -94,6 +101,7 @@ public class MainActivity extends Activity {
 
         ListView listView = new ListView(this);
         listView.setDividerHeight(0);
+        listView.setBackgroundColor(0x00000000);
         listView.setClipToPadding(false);
 
         // ---------- header：上传卡片 + AI 分析 + 列表标题 ----------
@@ -183,14 +191,34 @@ public class MainActivity extends Activity {
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        setContentView(root);
+        setContentView(Ui.withWallpaper(this, root,
+                Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         prefs = Prefs.load(this);
+        if (!summaryRunning && (!prefs.theme.equals(appliedTheme)
+                || prefs.wallpaper != appliedWallpaper)) {
+            recreate();
+        }
     }
+
+    @Override
+    protected void onDestroy() {
+        if (summaryRunning) {
+            SummaryKeepAliveService.stop(this);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        super.onDestroy();
+    }
+
+    private final Summarizer.RetryListener retryListener =
+            (retryNumber, maxRetries, delayMs, reason) -> runOnUiThread(() ->
+                    progressText.setText("网络波动：" + reason + "，"
+                            + Math.max(1, delayMs / 1000) + " 秒后自动重试 "
+                            + retryNumber + "/" + maxRetries + "，无需操作"));
 
     // ---------------- 文件选择 / 导出 ----------------
 
@@ -376,6 +404,7 @@ public class MainActivity extends Activity {
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
+        summaryRunning = true;
         startBtn.setEnabled(false);
         aiBtn.setEnabled(false);
         results.clear();
@@ -383,30 +412,78 @@ public class MainActivity extends Activity {
         bar.setMax(sel.size());
         bar.setProgress(0);
         progressText.setVisibility(View.VISIBLE);
+        progressText.setText(prefs.keepAlive
+                ? "准备总结 · 后台保活已开启，建议保持 App 在前台"
+                : "准备总结 · 建议保持 App 在前台并连接稳定网络");
+
+        // 总结时保持屏幕常亮；开启后台保活后再加一层前台服务与唤醒锁。
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (prefs.keepAlive) {
+            try {
+                SummaryKeepAliveService.start(this);
+            } catch (Exception e) {
+                toast("后台保活启动失败，请保持前台运行");
+            }
+        }
 
         new Thread(() -> {
+            int failed = 0;
+            boolean networkAborted = false;
+            String lastError = "";
             for (int i = 0; i < sel.size(); i++) {
                 ZipParser.Conv c = sel.get(i);
                 final int idx = i;
                 runOnUiThread(() -> progressText.setText(
                         "正在总结 (" + (idx + 1) + "/" + sel.size() + ") " + c.title));
-                String out;
                 try {
-                    out = summarizeOne(c, idx, sel.size());
+                    String out = summarizeOne(c, idx, sel.size());
+                    results.add(new Result(c.title, out));
                 } catch (Exception e) {
-                    out = "总结失败：" + e.getMessage();
+                    failed++;
+                    lastError = e.getMessage() == null ? "未知错误" : e.getMessage();
+                    final String shownError = lastError;
+                    runOnUiThread(() -> progressText.setText(
+                            "总结失败 (" + (idx + 1) + "/" + sel.size() + ") "
+                                    + c.title + "：" + shownError));
+                    if (Summarizer.isNetworkFailure(e)) {
+                        networkAborted = true;
+                        runOnUiThread(() -> bar.setProgress(idx + 1));
+                        break;
+                    }
                 }
-                results.add(new Result(c.title, out));
                 final int done = i + 1;
                 runOnUiThread(() -> bar.setProgress(done));
             }
-            runOnUiThread(() -> {
-                startBtn.setEnabled(true);
-                aiBtn.setEnabled(true);
-                progressText.setText("总结完成，共 " + results.size() + " 个文件，可在下方导出");
-                toast("总结完成");
-            });
+            final int failedCount = failed;
+            final boolean netAbort = networkAborted;
+            final String error = lastError;
+            final int okCount = results.size();
+            runOnUiThread(() -> finishSummaryUi(okCount, failedCount, netAbort, error));
         }).start();
+    }
+
+    private void finishSummaryUi(int okCount, int failedCount, boolean networkAborted, String error) {
+        summaryRunning = false;
+        startBtn.setEnabled(true);
+        aiBtn.setEnabled(true);
+        bar.setVisibility(View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        SummaryKeepAliveService.stop(this);
+
+        if (failedCount == 0) {
+            progressText.setText("总结完成，共 " + okCount + " 个文件，可在下方导出");
+            toast("总结完成");
+            return;
+        }
+        if (networkAborted) {
+            progressText.setText("网络中断，已完成 " + okCount + " 个，失败 " + failedCount
+                    + " 个。已成功的段落会保留，网络恢复后再次点击开始可续跑。\n" + error);
+            toast("网络中断，已完成进度已保留");
+        } else {
+            progressText.setText("总结结束：成功 " + okCount + " 个，失败 " + failedCount
+                    + " 个。失败内容未加入导出。\n" + error);
+            toast("部分对话总结失败，请查看错误信息");
+        }
     }
 
     /** 单个对话：消息树选择 → 分段/合并总结 → 可选风格与用户信息迁移区块。 */
@@ -417,7 +494,6 @@ public class MainActivity extends Activity {
 
         String dialogue = ZipParser.extractDialogue(c.text, useSeg ? 2000000 : 24000,
                 prefs.includeHistory);
-        String features = Summarizer.featureTags(prefs);
 
         // 短对话自动减少段数，避免硬切导致内容重复
         if (n > 1) {
@@ -427,55 +503,84 @@ public class MainActivity extends Activity {
 
         if (n <= 1) {
             String payload = Summarizer.taggedRequest("对话总结", "single", 0, 1,
-                    prefs.perSegChars, "dialogue", dialogue, features);
-            String base = Summarizer.chat(prefs, payload);
+                    prefs.perSegChars, "dialogue", dialogue, Summarizer.summaryTags(prefs));
+            String base = Summarizer.chat(prefs, payload, retryListener);
             return appendMigrationSections(c, base, idx, total);
         }
 
         ArrayList<String> parts = splitText(dialogue, n);
-        ArrayList<String> summaries = new ArrayList<>();
-        StringBuilder joined = new StringBuilder();
-        for (int j = 0; j < parts.size(); j++) {
-            final int segIdx = j;
-            final int segTotal = parts.size();
+        String cacheKey = summaryKey(c);
+        ArrayList<String> cached = partialSegments.get(cacheKey);
+        int cachedCount = cached == null ? 0 : cached.size();
+        if (cachedCount > 0) {
             runOnUiThread(() -> progressText.setText(
-                    "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title
-                            + " · 第 " + (segIdx + 1) + "/" + segTotal + " 段"));
-            String r;
-            try {
-                String payload = Summarizer.taggedRequest("对话总结", "segment", j, parts.size(),
-                        prefs.perSegChars, "dialogue", parts.get(j), features);
-                r = Summarizer.chat(prefs, payload);
-            } catch (Exception e) {
-                r = "（本段总结失败：" + e.getMessage() + "）";
+                    "检测到上次未完成的进度，复用已完成 " + cachedCount + " 段，继续总结 "
+                            + c.title));
+        }
+
+        ArrayList<String> summaries = new ArrayList<>();
+        for (int j = 0; j < parts.size(); j++) {
+            String r = cached != null && j < cached.size() ? cached.get(j) : null;
+            if (r == null || r.trim().isEmpty()) {
+                final int segIdx = j;
+                final int segTotal = parts.size();
+                runOnUiThread(() -> progressText.setText(
+                        "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title
+                                + " · 第 " + (segIdx + 1) + "/" + segTotal + " 段"));
+                try {
+                    String payload = Summarizer.taggedRequest("对话总结", "segment", j, parts.size(),
+                            prefs.perSegChars, "dialogue", parts.get(j), Summarizer.summaryTags(prefs));
+                    r = Summarizer.chat(prefs, payload, retryListener);
+                } catch (Exception e) {
+                    if (!summaries.isEmpty()) {
+                        partialSegments.put(cacheKey, new ArrayList<>(summaries));
+                    }
+                    String resume = summaries.isEmpty() ? ""
+                            : "。已完成 " + summaries.size() + " 段并保留，网络恢复后再次点击开始可续跑";
+                    throw new Exception("第 " + (j + 1) + "/" + parts.size() + " 段失败："
+                            + e.getMessage() + resume, e);
+                }
             }
             summaries.add(r);
-            joined.append("── 第 ").append(j + 1).append("/").append(parts.size())
-                    .append(" 段 ──\n").append(r).append("\n\n");
+            partialSegments.put(cacheKey, new ArrayList<>(summaries));
         }
 
         String base;
         if (!prefs.mergeResults) {
+            StringBuilder joined = new StringBuilder();
+            for (int j = 0; j < summaries.size(); j++) {
+                joined.append("── 第 ").append(j + 1).append("/").append(summaries.size())
+                        .append(" 段 ──\n").append(summaries.get(j)).append("\n\n");
+            }
             base = joined.toString().trim();
-            return appendMigrationSections(c, base, idx, total);
+        } else {
+            runOnUiThread(() -> progressText.setText(
+                    "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 合并大总结"));
+            StringBuilder body = new StringBuilder();
+            for (int j = 0; j < summaries.size(); j++) {
+                body.append("<summary index=\"").append(j + 1).append("\">\n")
+                        .append(summaries.get(j)).append("\n</summary>\n");
+            }
+            try {
+                String payload = Summarizer.taggedRequest("合并总结", "merge", 0, 1,
+                        prefs.totalChars, "segment_summaries", body.toString(),
+                        Summarizer.mergeTags(prefs));
+                base = Summarizer.chat(prefs, payload, retryListener);
+            } catch (Exception e) {
+                throw new Exception("合并大总结失败：" + e.getMessage()
+                        + "。各段已完成并保留，网络恢复后再次开始将直接重试合并。", e);
+            }
         }
-
-        // 合并大总结
-        runOnUiThread(() -> progressText.setText(
-                "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 合并大总结"));
-        StringBuilder body = new StringBuilder();
-        for (int j = 0; j < summaries.size(); j++) {
-            body.append("<summary index=\"").append(j + 1).append("\">\n")
-                    .append(summaries.get(j)).append("\n</summary>\n");
-        }
-        try {
-            String payload = Summarizer.taggedRequest("合并总结", "merge", 0, 1,
-                    prefs.totalChars, "segment_summaries", body.toString(), features);
-            base = Summarizer.chat(prefs, payload);
-        } catch (Exception e) {
-            base = "（合并大总结失败：" + e.getMessage() + "，以下为各段总结）\n\n" + joined;
-        }
+        partialSegments.remove(cacheKey);
         return appendMigrationSections(c, base, idx, total);
+    }
+
+    /** 分段缓存键：设置或模型变化后不复用旧进度。 */
+    private String summaryKey(ZipParser.Conv c) {
+        return c.fileName + "|" + c.size + "|" + prefs.base.trim() + "|" + prefs.model.trim()
+                + "|" + prefs.includeHistory + "|" + prefs.segmentEnabled + "|" + prefs.segments
+                + "|" + prefs.perSegChars + "|" + prefs.mergeResults + "|" + prefs.totalChars
+                + "|" + prefs.effectivePrompt().hashCode();
     }
 
     /** 可选附加迁移信息；单项失败不影响已经完成的正文总结。 */
@@ -501,7 +606,7 @@ public class MainActivity extends Activity {
                 String payload = Summarizer.taggedRequest("AI 说话风格提取", "style", 0, 1,
                         1200, "final_branch_tail", sample,
                         "<source_policy>只分析最终分支末尾的 AI 回复，废弃版本不得作为风格依据。</source_policy>");
-                String style = Summarizer.chatWithSystem(prefs, system, payload);
+                String style = Summarizer.chatWithSystem(prefs, system, payload, retryListener);
                 out.append("\n\n").append(style);
             } catch (Exception e) {
                 out.append("\n\n【AI 说话风格】\n提取失败：").append(e.getMessage());
@@ -516,6 +621,7 @@ public class MainActivity extends Activity {
                 String system = "你是对话背景信息提取助手。只提取对话中明确提到、对迁移到新对话有用的现实信息，"
                         + "包括用户个人信息、出生日期、设备与手机型号、偏好习惯、行程安排和计划。"
                         + "不得推测，不得把角色扮演或虚构剧情当成用户现实信息；AI 角色设定不要写作用户信息。"
+                        + "用户明确陈述优先于 AI 的推算；不同片段冲突时分别标注来源或时间，不得强行统一。"
                         + "区分用户、AI 与第三方信息，保留必要时间和条件。输出【用户信息、偏好与计划】及分点；"
                         + "没有明确依据时写“未发现有明确依据的信息”。";
                 for (int j = 0; j < chunks.size(); j++) {
@@ -527,7 +633,7 @@ public class MainActivity extends Activity {
                     String payload = Summarizer.taggedRequest("迁移信息提取", "profile", j, chunks.size(),
                             1200, "final_branch_dialogue", chunks.get(j),
                             "<source_policy>仅提取最终分支明确陈述的信息，不采用废弃版本，不做任何推断。</source_policy>");
-                    infos.add(Summarizer.chatWithSystem(prefs, system, payload));
+                    infos.add(Summarizer.chatWithSystem(prefs, system, payload, retryListener));
                 }
                 String profile;
                 if (infos.size() == 1) {
@@ -542,8 +648,9 @@ public class MainActivity extends Activity {
                             "正在总结 (" + (idx + 1) + "/" + total + ") " + c.title + " · 合并迁移信息"));
                     String payload = Summarizer.taggedRequest("迁移信息合并", "profile_merge", 0, 1,
                             Math.min(4000, prefs.totalChars), "information_parts", all.toString(),
-                            "<source_policy>去重并解决重复表述；不得新增、推测或把虚构内容改成现实事实。</source_policy>");
-                    profile = Summarizer.chatWithSystem(prefs, system, payload);
+                            "<source_policy>去重并解决重复表述；不得新增、推测或把虚构内容改成现实事实。"
+                                    + "用户明确陈述优先于 AI 推算；冲突信息标注时间和来源，不得强行统一。</source_policy>");
+                    profile = Summarizer.chatWithSystem(prefs, system, payload, retryListener);
                 }
                 out.append("\n\n").append(profile);
             } catch (Exception e) {
