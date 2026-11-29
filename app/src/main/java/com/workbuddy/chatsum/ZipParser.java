@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Locale;
@@ -21,8 +22,10 @@ import java.util.zip.ZipInputStream;
 
 /**
  * 解析 zip 内的对话 json 文件。
- * 已适配 DeepSeek 导出格式（root.title + messages[].role + fragments[type=REQUEST/RESPONSE/THINK]），
- * 其他格式回退到通用 role/content 提取。
+ * 支持三种格式：
+ * 1. 新版 DeepSeek 导出（root.title + messages[].role + fragments[type=REQUEST/RESPONSE/THINK]）；
+ * 2. 旧版导出（mapping 消息树 + current_node，ChatGPT 同源结构，可能打包成 conversations.json 数组）；
+ * 3. 通用 role/content。
  */
 class ZipParser {
 
@@ -36,8 +39,12 @@ class ZipParser {
 
     private static final int MAX_FILE_BYTES = 64 * 1024 * 1024;
 
+    /** 最近一次解析的提示（超出体积上限、跳过异常条目等），供界面展示。 */
+    static String lastWarning;
+
     static ArrayList<Conv> parse(Context c, Uri uri) throws Exception {
         ArrayList<Conv> list = new ArrayList<>();
+        lastWarning = null;
         InputStream in = c.getContentResolver().openInputStream(uri);
         if (in == null) throw new Exception("无法打开文件");
         ZipInputStream zis = new ZipInputStream(in);
@@ -51,17 +58,35 @@ class ZipParser {
             if (base.equals("manifest.json") || base.equals("user.json")
                     || base.equals("chat_session_index.json")) continue;
 
+            // 声明体积就超上限的条目直接跳过，避免解压炸弹
+            if (entry.getSize() > MAX_FILE_BYTES) {
+                lastWarning = "部分文件超过 64 MB，已跳过";
+                continue;
+            }
+
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             int n, total = 0;
+            boolean truncated = false;
             while ((n = zis.read(buf)) != -1) {
                 total += n;
-                if (total > MAX_FILE_BYTES) break;
+                if (total > MAX_FILE_BYTES) {
+                    truncated = true;
+                    break;
+                }
                 bos.write(buf, 0, n);
+            }
+            if (truncated) {
+                lastWarning = "部分文件超过 64 MB，已跳过";
+                continue;
             }
             byte[] data = bos.toByteArray();
             if (data.length == 0) continue;
 
             String text = new String(data, "UTF-8");
+            // 旧版导出：单个文件里打包多条会话（conversations.json 或其分片）
+            if (base.startsWith("conversations") || text.trim().startsWith("[")) {
+                if (parseLegacyBag(text, list)) continue;
+            }
             if (!looksLikeConversation(text)) continue; // 跳过其它元数据 json
 
             Conv conv = new Conv();
@@ -75,13 +100,55 @@ class ZipParser {
         return list;
     }
 
-    /** 判断 json 是否像对话：有 messages 数组，或能提取到 role/content 消息。 */
+    /**
+     * 旧版导出的会话容器：顶层是数组，或 {"conversations":[...]}，
+     * 每个元素都是带 mapping 消息树的独立会话。解析成功返回 true。
+     */
+    private static boolean parseLegacyBag(String json, ArrayList<Conv> out) {
+        try {
+            String t = json.trim();
+            JSONArray arr;
+            if (t.startsWith("[")) {
+                arr = new JSONArray(t);
+            } else {
+                JSONObject o = new JSONObject(t);
+                arr = o.optJSONArray("conversations");
+                if (arr == null && o.optJSONObject("mapping") != null) {
+                    arr = new JSONArray();
+                    arr.put(o);
+                }
+            }
+            if (arr == null) return false;
+            int fallback = 0;
+            boolean any = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject c = arr.optJSONObject(i);
+                if (c == null || c.optJSONObject("mapping") == null) continue;
+                String title = c.optString("title").trim();
+                if (title.isEmpty()) title = "对话 " + (++fallback);
+                String raw = c.toString();
+                Conv conv = new Conv();
+                conv.title = title;
+                conv.fileName = title + ".json";
+                conv.text = raw;
+                conv.size = raw.getBytes("UTF-8").length;
+                out.add(conv);
+                any = true;
+            }
+            return any;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 判断 json 是否像对话：有 messages 数组、mapping 消息树，或能提取到 role/content 消息。 */
     private static boolean looksLikeConversation(String json) {
         try {
             String t = json.trim();
             if (t.startsWith("{")) {
                 JSONObject o = new JSONObject(t);
                 if (o.optJSONArray("messages") != null) return true;
+                if (o.optJSONObject("mapping") != null) return true;
             }
             String probe = extractDialogue(json, 4000);
             return probe.contains("用户：") || probe.contains("AI：");
@@ -121,6 +188,9 @@ class ZipParser {
         String deepseek = extractDeepSeek(raw, maxChars, includeHistory);
         if (deepseek != null && !deepseek.isEmpty()) return deepseek;
 
+        String legacy = extractLegacy(raw, maxChars, includeHistory);
+        if (legacy != null && !legacy.isEmpty()) return legacy;
+
         StringBuilder sb = new StringBuilder();
         try {
             Object o = raw.trim().startsWith("[") ? new JSONArray(raw) : new JSONObject(raw);
@@ -137,11 +207,15 @@ class ZipParser {
     static String extractStyleSample(String raw, int maxChars) {
         try {
             JSONObject root = new JSONObject(raw);
-            ArrayList<JSONObject> path = activePath(root);
+            boolean legacy = root.optJSONArray("messages") == null;
+            ArrayList<JSONObject> path = legacy ? legacyPath(root) : activePath(root);
             if (path == null) return null;
             StringBuilder sb = new StringBuilder("【最终分支末尾样本】\n");
             int start = Math.max(0, path.size() - 12);
-            for (int i = start; i < path.size(); i++) appendMessage(sb, path.get(i));
+            for (int i = start; i < path.size(); i++) {
+                if (legacy) appendLegacyMessage(sb, path.get(i));
+                else appendMessage(sb, path.get(i));
+            }
             String out = sb.toString().trim();
             // 风格看最近内容，超限时保留尾部而不是开头。
             return out.length() > maxChars ? out.substring(out.length() - maxChars) : out;
@@ -220,6 +294,145 @@ class ZipParser {
 
     private static String idString(Object value) {
         return value == null || value == JSONObject.NULL ? "" : String.valueOf(value);
+    }
+
+    // ---------------- 旧版导出（mapping 消息树） ----------------
+
+    /**
+     * 旧版导出把消息存成 mapping: {id -> node}，节点用 parent 串起来，
+     * current_node 指向当前看到的那条。先从 current_node 回溯，缺失时取最晚的叶子节点。
+     */
+    private static ArrayList<JSONObject> legacyPath(JSONObject root) {
+        JSONObject mapping = root.optJSONObject("mapping");
+        if (mapping == null) return null;
+        JSONObject node = null;
+        String cur = idString(root.opt("current_node"));
+        if (cur.isEmpty()) cur = idString(root.opt("current_node_id"));
+        if (!cur.isEmpty()) node = mapping.optJSONObject(cur);
+        if (node == null) node = legacyLeaf(mapping);
+        if (node == null) return null;
+
+        ArrayList<JSONObject> reversed = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        while (node != null && seen.size() < 100000) {
+            String nid = idString(node.opt("id"));
+            if (!nid.isEmpty() && !seen.add(nid)) break;
+            JSONObject msg = node.optJSONObject("message");
+            String role = roleOf(msg);
+            if (msg != null && !"system".equalsIgnoreCase(role) && !"tool".equalsIgnoreCase(role)) {
+                reversed.add(msg);
+            }
+            String parent = idString(node.opt("parent"));
+            node = parent.isEmpty() ? null : mapping.optJSONObject(parent);
+        }
+        Collections.reverse(reversed);
+        return reversed;
+    }
+
+    /** 没有 current_node 时，找 create_time 最大、且没有子节点的消息节点。 */
+    private static JSONObject legacyLeaf(JSONObject mapping) {
+        JSONObject best = null;
+        double bestTime = -1;
+        Iterator<String> it = mapping.keys();
+        while (it.hasNext()) {
+            JSONObject node = mapping.optJSONObject(it.next());
+            if (node == null) continue;
+            JSONObject msg = node.optJSONObject("message");
+            if (msg == null) continue;
+            JSONArray children = node.optJSONArray("children");
+            if (children != null && children.length() > 0) continue;
+            double t = msg.optDouble("create_time", 0);
+            if (t >= bestTime) {
+                bestTime = t;
+                best = node;
+            }
+        }
+        return best;
+    }
+
+    private static String roleOf(JSONObject msg) {
+        if (msg == null) return "";
+        JSONObject author = msg.optJSONObject("author");
+        String role = author == null ? "" : author.optString("role");
+        if (role == null || role.isEmpty()) role = msg.optString("role");
+        return role == null ? "" : role;
+    }
+
+    private static void appendLegacyMessage(StringBuilder sb, JSONObject msg) {
+        String role = roleOf(msg);
+        String who = "user".equalsIgnoreCase(role) ? "用户"
+                : "assistant".equalsIgnoreCase(role) ? "AI" : null;
+        if (who == null) return;
+        String text = null;
+        JSONObject content = msg.optJSONObject("content");
+        if (content != null) {
+            String type = content.optString("content_type");
+            if (type == null || type.isEmpty() || "text".equalsIgnoreCase(type)) {
+                text = partsToText(content.optJSONArray("parts"));
+            }
+            if (text == null || text.trim().isEmpty()) {
+                String flat = content.optString("text");
+                if (flat != null && !flat.trim().isEmpty()) text = flat;
+            }
+        }
+        if (text == null) {
+            Object raw = msg.opt("content");
+            if (raw instanceof String) text = (String) raw;
+        }
+        if (text == null || text.trim().isEmpty()) return;
+        sb.append(who).append("：").append(text.trim()).append("\n\n");
+    }
+
+    /** 旧版导出的正文提取，逻辑与新版一致：默认只取最终分支，可选附带废弃分支。 */
+    private static String extractLegacy(String raw, int maxChars, boolean includeHistory) {
+        try {
+            JSONObject root = new JSONObject(raw);
+            JSONObject mapping = root.optJSONObject("mapping");
+            if (mapping == null) return null;
+            ArrayList<JSONObject> path = legacyPath(root);
+            if (path == null || path.isEmpty()) return null;
+
+            Set<JSONObject> active = Collections.newSetFromMap(new IdentityHashMap<JSONObject, Boolean>());
+            active.addAll(path);
+            StringBuilder current = new StringBuilder();
+            for (JSONObject msg : path) appendLegacyMessage(current, msg);
+
+            StringBuilder out = new StringBuilder();
+            if (includeHistory) {
+                out.append("【当前最终分支】\n").append(current.toString().trim()).append("\n\n");
+                ArrayList<JSONObject> discarded = new ArrayList<>();
+                Iterator<String> it = mapping.keys();
+                while (it.hasNext()) {
+                    JSONObject node = mapping.optJSONObject(it.next());
+                    JSONObject msg = node == null ? null : node.optJSONObject("message");
+                    if (msg == null || active.contains(msg)) continue;
+                    String role = roleOf(msg);
+                    if ("system".equalsIgnoreCase(role) || "tool".equalsIgnoreCase(role)) continue;
+                    discarded.add(msg);
+                }
+                Collections.sort(discarded, new java.util.Comparator<JSONObject>() {
+                    @Override
+                    public int compare(JSONObject a, JSONObject b) {
+                        return Double.compare(a.optDouble("create_time", 0), b.optDouble("create_time", 0));
+                    }
+                });
+                StringBuilder history = new StringBuilder();
+                for (JSONObject msg : discarded) appendLegacyMessage(history, msg);
+                if (history.length() > 0) {
+                    out.append("【已废弃的历史修改版本】\n")
+                            .append("以下是编辑或重新生成后被替换的消息，仅供追溯版本变化；")
+                            .append("其中的错误与旧结论不代表当前事实。\n\n")
+                            .append(history.toString().trim());
+                }
+            } else {
+                out.append(current);
+            }
+            String result = out.toString().trim();
+            if (result.isEmpty()) return null;
+            return result.length() > maxChars ? result.substring(0, maxChars) : result;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static void appendMessage(StringBuilder sb, JSONObject msg) {

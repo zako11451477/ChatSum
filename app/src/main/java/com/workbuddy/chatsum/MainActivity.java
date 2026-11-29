@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
                         adapter.notifyDataSetChanged();
                         emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
                         uploadInfo.setText(zipName + " · 共 " + list.size() + " 个对话");
+                        if (ZipParser.lastWarning != null) toast(ZipParser.lastWarning);
                         if (list.isEmpty()) {
                             toast("zip 中没有找到对话文件，可尝试 AI 分析");
                         } else if (prefs.autoAiAnalyze && !prefs.key.trim().isEmpty()) {
