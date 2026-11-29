@@ -115,11 +115,11 @@ public class SettingsActivity extends Activity {
 
         lookCard.addView(divider());
         lookCard.addView(actionRow("自定义壁纸",
-                "从相册选一张，复制到应用私有目录，不随安装包分发",
+                "从相册选图，存到应用私有目录",
                 this::pickCustomWallpaper));
         lookCard.addView(divider());
         lookCard.addView(actionRow("内置壁纸",
-                "可能包含成人向（NSFW）画面；默认不显示预览，需主动选择",
+                "可能含 NSFW 画面，需主动选择",
                 this::confirmBuiltinWallpaper));
         content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
