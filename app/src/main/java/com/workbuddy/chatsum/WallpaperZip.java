@@ -54,7 +54,7 @@ class WallpaperZip {
                 if (ext == null) continue;                // 非图片直接跳过
                 if (e.getSize() > MAX_ENTRY) continue;    // 已知大文件不解
 
-                File dest = new File(dir, "w" + (out.size() + 1) + ext);
+                File dest = new File(dir, String.format("w%02d", out.size() + 1) + ext); // 补零，保证列表按顺序
                 long written = 0;
                 boolean ok = true;
                 FileOutputStream fos = new FileOutputStream(dest);

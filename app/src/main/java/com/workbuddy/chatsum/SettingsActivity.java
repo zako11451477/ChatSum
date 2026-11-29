@@ -690,7 +690,12 @@ public class SettingsActivity extends Activity {
         final String[] names = new String[files.length];
         for (int i = 0; i < files.length; i++) {
             String n = files[i].getName();
-            names[i] = "壁纸 " + n.substring(1, n.lastIndexOf('.'));
+            String num = n.substring(1, n.lastIndexOf('.'));
+            try {
+                num = String.valueOf(Integer.parseInt(num));
+            } catch (Exception ignored) {
+            }
+            names[i] = "壁纸 " + num;
         }
         android.widget.ListView list = new android.widget.ListView(this);
         list.setDivider(null);
