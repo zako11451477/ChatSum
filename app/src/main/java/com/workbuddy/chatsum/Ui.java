@@ -3,6 +3,7 @@ package com.workbuddy.chatsum;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
@@ -101,11 +102,16 @@ class Ui {
 
     /** 有壁纸时把内容叠在图片上，并加一层遮罩保证文字可读。 */
     static View withWallpaper(Context c, View content, int resId, int bg, boolean night) {
-        if (resId == 0) return content;
+        return withWallpaper(c, content, resId == 0 ? null : c.getResources().getDrawable(resId),
+                bg, night);
+    }
+
+    static View withWallpaper(Context c, View content, Drawable image, int bg, boolean night) {
+        if (image == null) return content;
         FrameLayout frame = new FrameLayout(c);
         ImageView iv = new ImageView(c);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        iv.setImageResource(resId);
+        iv.setImageDrawable(image);
         frame.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         View scrim = new View(c);
         scrim.setBackgroundColor(Theme.withAlpha(bg, night ? 0xB8 : 0x86));

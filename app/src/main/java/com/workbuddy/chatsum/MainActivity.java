@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         setContentView(Ui.withWallpaper(this, root,
-                Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
+                Theme.wallpaperDrawable(this, prefs), p.bg, p.night));
 
         if (!prefs.wizardDone) {
             startActivity(new Intent(this, SetupWizardActivity.class));

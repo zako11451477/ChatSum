@@ -1,5 +1,14 @@
 package com.workbuddy.chatsum;
 
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.util.DisplayMetrics;
+
+import java.io.File;
+
 /** 五套手调主题色 + 跟随系统动态取色 + 壁纸资源。 */
 class Theme {
 
@@ -19,6 +28,43 @@ class Theme {
         if (which == 1) return R.drawable.wallpaper_1;
         if (which == 2) return R.drawable.wallpaper_2;
         return 0;
+    }
+
+    /** 当前壁纸：内置资源或用户自选的文件；无壁纸返回 null。 */
+    static Drawable wallpaperDrawable(Context c, Prefs p) {
+        if (p.wallpaper == 3) {
+            Bitmap bmp = decodeWallpaper(c, p.wallPath);
+            if (bmp != null) return new BitmapDrawable(c.getResources(), bmp);
+            return null;
+        }
+        int res = wallpaperRes(p.wallpaper);
+        return res == 0 ? null : c.getResources().getDrawable(res);
+    }
+
+    /** 按屏幕尺寸采样解码，避免大图直接进内存导致 OOM。 */
+    private static Bitmap decodeWallpaper(Context c, String path) {
+        if (path == null || path.trim().isEmpty()) return null;
+        File f = new File(path);
+        if (!f.exists() || f.length() == 0) return null;
+
+        BitmapFactory.Options probe = new BitmapFactory.Options();
+        probe.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, probe);
+        if (probe.outWidth <= 0 || probe.outHeight <= 0) return null;
+
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        int sample = 1;
+        while (probe.outWidth / (sample * 2) >= dm.widthPixels
+                && probe.outHeight / (sample * 2) >= dm.heightPixels) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        try {
+            return BitmapFactory.decodeFile(path, opts);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /**

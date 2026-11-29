@@ -24,7 +24,6 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -110,12 +109,18 @@ public class SettingsActivity extends Activity {
         }
 
         lookCard.addView(Ui.label(this, "背景壁纸", p.textSecondary));
-        LinearLayout wallRow = new LinearLayout(this);
-        wallRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 3; i++) {
-            wallRow.addView(wallCell(i), new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-        lookCard.addView(wallRow);
+        TextView wallState = Ui.text(this, wallStateText(), 12, p.textSecondary);
+        wallState.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 4));
+        lookCard.addView(wallState);
+
+        lookCard.addView(divider());
+        lookCard.addView(actionRow("自定义壁纸",
+                "从相册选一张，复制到应用私有目录，不随安装包分发",
+                this::pickCustomWallpaper));
+        lookCard.addView(divider());
+        lookCard.addView(actionRow("内置壁纸",
+                "可能包含成人向（NSFW）画面；默认不显示预览，需主动选择",
+                this::confirmBuiltinWallpaper));
         content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         LinearLayout apiCard = Ui.card(this, p.digitBg);
@@ -499,7 +504,7 @@ public class SettingsActivity extends Activity {
 
         updatePromptState();
         setContentView(Ui.withWallpaper(this, root,
-                Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
+                Theme.wallpaperDrawable(this, prefs), p.bg, p.night));
     }
 
     // ================= 关于页链接 =================
@@ -514,6 +519,84 @@ public class SettingsActivity extends Activity {
     }
 
     /** 设置项样式的链接行：标题 + 副标题 + 箭头，整行可点。 */
+    /** 可点击的设置行：标题 + 副标题 + 箭头。 */
+    private View actionRow(String name, String sub, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int ph = Ui.dp(this, 14), pv = Ui.dp(this, 12);
+        row.setPadding(ph, pv, ph, pv);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(this, name, 15, p.textPrimary);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(t);
+        TextView s = Ui.text(this, sub, 12, p.textSecondary);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView arrow = Ui.text(this, "›", 22, p.textSecondary);
+        arrow.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(arrow);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(Ui.dp(this, 14));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(p.ripple), null, mask));
+        row.setClickable(true);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    private String wallStateText() {
+        if (prefs.wallpaper == 3) return "当前：自定义壁纸";
+        if (prefs.wallpaper == 1) return "当前：内置壁纸 1";
+        if (prefs.wallpaper == 2) return "当前：内置壁纸 2";
+        return "当前：无壁纸（纯色背景）";
+    }
+
+    /** 自定义壁纸：走系统文件选择器，不申请存储权限。 */
+    private void pickCustomWallpaper() {
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("image/*");
+        try {
+            startActivityForResult(it, 4);
+        } catch (Exception e) {
+            toast("没有可用的相册或文件管理应用");
+        }
+    }
+
+    /** 内置壁纸含 NSFW 画面：先说明，再让用户主动选。 */
+    private void confirmBuiltinWallpaper() {
+        new AlertDialog.Builder(this)
+                .setTitle("关于内置壁纸")
+                .setMessage("内置壁纸中包含可能被视为成人向（NSFW）的插画，不适合在公共或工作场合查看。\n\n"
+                        + "默认不显示预览，也不会自动启用；只有你在这里主动选择后才会应用，随时可以关闭。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("我已了解，继续", (d, w) -> pickBuiltinWallpaper())
+                .show();
+    }
+
+    private void pickBuiltinWallpaper() {
+        final String[] items = {"壁纸 1", "壁纸 2", "不使用壁纸（纯色背景）"};
+        new AlertDialog.Builder(this)
+                .setTitle("选择内置壁纸")
+                .setItems(items, (d, which) -> {
+                    if (which == 2) {
+                        prefs.wallpaper = 0;
+                    } else {
+                        prefs.wallpaper = which + 1;
+                        prefs.wallPath = "";
+                    }
+                    prefs.save(this);
+                    recreate();
+                })
+                .show();
+    }
+
     private View linkRow(String name, String sub, String url) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -792,54 +875,6 @@ public class SettingsActivity extends Activity {
         return cell;
     }
 
-    /** 壁纸选项：无 / 壁纸一 / 壁纸二，带缩略预览。 */
-    private View wallCell(final int which) {
-        final boolean sel = prefs.wallpaper == which;
-
-        LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
-
-        int h = Ui.dp(this, 96);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(Ui.dp(this, 14));
-        gd.setColor(p.funcBg);
-        if (sel) gd.setStroke(Ui.dp(this, 3), p.primary);
-
-        if (which == 0) {
-            TextView none = Ui.text(this, "无", 13, p.textSecondary);
-            none.setGravity(android.view.Gravity.CENTER);
-            none.setBackground(gd);
-            cell.addView(none, new LinearLayout.LayoutParams(-1, h));
-        } else {
-            ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setImageResource(Theme.wallpaperRes(which));
-            iv.setBackground(gd);
-            iv.setClipToOutline(true);
-            cell.addView(iv, new LinearLayout.LayoutParams(-1, h));
-        }
-
-        String[] names = {"无", "壁纸 1", "壁纸 2"};
-        TextView name = Ui.text(this, names[which], 11,
-                sel ? p.primary : p.textSecondary);
-        if (sel) name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        name.setPadding(0, Ui.dp(this, 6), 0, 0);
-        cell.addView(name);
-
-        cell.setOnClickListener(v -> {
-            if (prefs.wallpaper == which) {
-                toast(which == 0 ? "已关闭壁纸" : "已经是这张壁纸");
-                return;
-            }
-            prefs.wallpaper = which;
-            prefs.save(this);
-            recreate();
-        });
-        return cell;
-    }
-
     private Switch makeSwitch(String label, boolean checked) {
         Switch s = new Switch(this);
         s.setText(label);
@@ -958,6 +993,10 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 4 && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            saveCustomWallpaper(data.getData());
+            return;
+        }
         if (requestCode == 3 && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             try {
@@ -979,6 +1018,62 @@ public class SettingsActivity extends Activity {
                 toast("已导入自定义提示词");
             } catch (Exception e) {
                 toast("导入失败：" + e.getMessage());
+            }
+        }
+    }
+
+    /** 复制到私有目录：SAF 的 URI 重启后可能失效，必须落盘。 */
+    private void saveCustomWallpaper(Uri uri) {
+        InputStream in = null;
+        java.io.FileOutputStream out = null;
+        try {
+            java.io.File dir = new java.io.File(getFilesDir(), "wall");
+            if (!dir.exists() && !dir.mkdirs()) {
+                toast("无法创建壁纸目录");
+                return;
+            }
+            java.io.File dest = new java.io.File(dir, "custom.img");
+            in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                toast("无法读取这张图片");
+                return;
+            }
+            out = new java.io.FileOutputStream(dest);
+            byte[] buf = new byte[16384];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > 40L * 1024 * 1024) break; // 40MB 上限，足够任何手机壁纸
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            out.close();
+            out = null;
+
+            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(dest.getAbsolutePath(), probe);
+            if (probe.outWidth <= 0 || probe.outHeight <= 0) {
+                dest.delete();
+                toast("这张图无法解码，换一张试试");
+                return;
+            }
+            prefs.wallPath = dest.getAbsolutePath();
+            prefs.wallpaper = 3;
+            prefs.save(this);
+            toast("已应用自定义壁纸");
+            recreate();
+        } catch (Exception e) {
+            toast("设置失败：" + e.getMessage());
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (out != null) out.close();
+            } catch (Exception ignored) {
             }
         }
     }

@@ -53,7 +53,8 @@ class Prefs {
     boolean detailEnabled = false; // 精细度控制开关：关闭时沿用原有总结风格
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
-    int wallpaper = 0;             // 0 无壁纸 / 1 壁纸一 / 2 壁纸二
+    int wallpaper = 0;             // 0 无壁纸 / 1 内置壁纸一 / 2 内置壁纸二 / 3 自定义
+    String wallPath = "";          // 自定义壁纸路径（应用私有目录，重启后仍有效）
 
     static Prefs load(Context c) {
         SharedPreferences sp = c.getSharedPreferences("cfg", Context.MODE_PRIVATE);
@@ -79,6 +80,7 @@ class Prefs {
         p.detail = sp.getInt("detail", 1);
         p.theme = sp.getString("theme", Theme.AUTO);
         p.wallpaper = sp.getInt("wallpaper", 0);
+        p.wallPath = sp.getString("wallPath", "");
         return p;
     }
 
@@ -105,6 +107,7 @@ class Prefs {
                 .putInt("detail", detail)
                 .putString("theme", theme)
                 .putInt("wallpaper", wallpaper)
+                .putString("wallPath", wallPath)
                 .apply();
     }
 
