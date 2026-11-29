@@ -6,9 +6,11 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +18,7 @@ import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -377,11 +380,97 @@ public class SettingsActivity extends Activity {
                 12, p.textSecondary);
         mergeDesc.setPadding(0, Ui.dp(this, 4), 0, 0);
         mergeCard.addView(mergeDesc);
-        content.addView(mergeCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 8)));
+        content.addView(mergeCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
+        // ================= 关于 / GitHub =================
+        LinearLayout aboutCard = Ui.card(this, p.digitBg);
+        aboutCard.addView(Ui.title(this, "关于", p.textPrimary));
+        String ver = "0.6";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        TextView aboutName = Ui.text(this, "对话总结 ChatSum · v" + ver, 12, p.textSecondary);
+        aboutName.setPadding(0, Ui.dp(this, 6), 0, 0);
+        aboutCard.addView(aboutName);
+        TextView aboutDesc = Ui.text(this,
+                "代码、更新日志和最新安装包都在 GitHub。手机打不开时，可换浏览器或稍后再试。",
+                12, p.textSecondary);
+        aboutDesc.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        aboutCard.addView(aboutDesc);
+
+        aboutCard.addView(divider());
+        aboutCard.addView(linkRow("我的 GitHub 主页", "github.com/zako11451477",
+                "https://github.com/zako11451477"));
+        aboutCard.addView(divider());
+        aboutCard.addView(linkRow("项目主页", "github.com/zako11451477/ChatSum",
+                "https://github.com/zako11451477/ChatSum"));
+        aboutCard.addView(divider());
+        aboutCard.addView(linkRow("下载最新版本", "releases 页面，含 APK 与教程视频",
+                "https://github.com/zako11451477/ChatSum/releases/latest"));
+        content.addView(aboutCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 24)));
 
         updatePromptState();
         setContentView(Ui.withWallpaper(this, root,
                 Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
+    }
+
+    // ================= 关于页链接 =================
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(Theme.withAlpha(p.textSecondary, 0x24));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 0.7f)));
+        lp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** 设置项样式的链接行：标题 + 副标题 + 箭头，整行可点。 */
+    private View linkRow(String name, String sub, String url) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int ph = Ui.dp(this, 14), pv = Ui.dp(this, 12);
+        row.setPadding(ph, pv, ph, pv);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(this, name, 15, p.textPrimary);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(t);
+        TextView s = Ui.text(this, sub, 12, p.textSecondary);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView arrow = Ui.text(this, "›", 22, p.textSecondary);
+        arrow.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(arrow);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(Ui.dp(this, 14));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(p.ripple), null, mask));
+        row.setClickable(true);
+        row.setOnClickListener(v -> openLink(url));
+        return row;
+    }
+
+    private void openLink(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            // 没有浏览器时兜底：把链接放进剪贴板，用户可自行粘贴
+            try {
+                android.content.ClipboardManager cm =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url));
+                Toast.makeText(this, "没有可打开网页的应用，链接已复制", Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
+                Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     // ================= 电池与后台 =================
