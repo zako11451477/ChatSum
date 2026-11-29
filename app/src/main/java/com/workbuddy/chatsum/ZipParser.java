@@ -366,10 +366,9 @@ class ZipParser {
         String text = null;
         JSONObject content = msg.optJSONObject("content");
         if (content != null) {
-            String type = content.optString("content_type");
-            if (type == null || type.isEmpty() || "text".equalsIgnoreCase(type)) {
-                text = partsToText(content.optJSONArray("parts"));
-            }
+            // 不限制 content_type：多模态（multimodal_text）、code 等同样带 parts，
+            // 只认 text 会把带图片的消息整条丢掉。
+            text = partsToText(content.optJSONArray("parts"));
             if (text == null || text.trim().isEmpty()) {
                 String flat = content.optString("text");
                 if (flat != null && !flat.trim().isEmpty()) text = flat;
@@ -446,7 +445,7 @@ class ZipParser {
         for (int j = 0; j < fragments.length(); j++) {
             JSONObject f = fragments.optJSONObject(j);
             if (f != null && want.equals(f.optString("type"))) {
-                String c = f.optString("content").trim();
+                String c = fragmentText(f.opt("content"));
                 if (!c.isEmpty()) content.append(c).append("\n");
             }
         }
@@ -490,14 +489,41 @@ class ZipParser {
         return null;
     }
 
+    /** 新版导出 fragments[].content 可能是字符串，也可能是 {"text": ...} 或内容块数组。 */
+    private static String fragmentText(Object content) {
+        if (content == null || content == JSONObject.NULL) return "";
+        if (content instanceof String) return ((String) content).trim();
+        if (content instanceof JSONObject) {
+            JSONObject o = (JSONObject) content;
+            String t = o.optString("text");
+            if (t != null && !t.trim().isEmpty()) return t.trim();
+            String c = o.optString("content");
+            if (c != null && !c.trim().isEmpty()) return c.trim();
+            return "";
+        }
+        if (content instanceof JSONArray) return partsToText((JSONArray) content).trim();
+        return String.valueOf(content).trim();
+    }
+
     private static String partsToText(JSONArray a) {
+        if (a == null) return "";
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < a.length(); i++) {
             Object v = a.opt(i);
-            if (v instanceof String) sb.append(v).append("\n");
-            else if (v instanceof JSONObject) {
-                String t = ((JSONObject) v).optString("text");
-                if (!t.isEmpty()) sb.append(t).append("\n");
+            if (v instanceof String) {
+                sb.append(v).append("\n");
+            } else if (v instanceof JSONObject) {
+                JSONObject o = (JSONObject) v;
+                String t = o.optString("text");
+                if (t != null && !t.trim().isEmpty()) {
+                    sb.append(t).append("\n");
+                    continue;
+                }
+                // 非文本内容块：保留占位，避免整条消息消失，也不让模型误以为在说文字
+                String ct = o.optString("content_type").toLowerCase(Locale.ROOT);
+                if (ct.contains("image") || o.has("asset_pointer")) sb.append("[图片]").append("\n");
+                else if (ct.contains("audio") || ct.contains("voice")) sb.append("[语音]").append("\n");
+                else if (ct.contains("file") || ct.contains("attachment")) sb.append("[附件]").append("\n");
             }
         }
         return sb.toString();
