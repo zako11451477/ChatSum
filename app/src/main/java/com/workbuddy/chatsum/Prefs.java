@@ -46,6 +46,7 @@ class Prefs {
     int totalChars = 3000;         // 合并大总结总字数 1000~100000
     boolean mergeResults = true;   // 分段合并为大总结
     boolean keepAlive = true;      // 总结时启用前台服务与唤醒锁，降低后台断网概率
+    boolean wizardDone = false;    // 首次设置向导是否已完成
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
     int wallpaper = 0;             // 0 无壁纸 / 1 壁纸一 / 2 壁纸二
 
@@ -68,6 +69,7 @@ class Prefs {
         p.totalChars = sp.getInt("totalChars", 3000);
         p.mergeResults = sp.getBoolean("mergeResults", true);
         p.keepAlive = sp.getBoolean("keepAlive", true);
+        p.wizardDone = sp.getBoolean("wizardDone", false);
         p.theme = sp.getString("theme", Theme.AUTO);
         p.wallpaper = sp.getInt("wallpaper", 0);
         return p;
@@ -91,6 +93,7 @@ class Prefs {
                 .putInt("totalChars", totalChars)
                 .putBoolean("mergeResults", mergeResults)
                 .putBoolean("keepAlive", keepAlive)
+                .putBoolean("wizardDone", wizardDone)
                 .putString("theme", theme)
                 .putInt("wallpaper", wallpaper)
                 .apply();

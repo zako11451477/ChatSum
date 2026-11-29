@@ -160,6 +160,16 @@ public class SettingsActivity extends Activity {
         balanceText.setPadding(Ui.dp(this, 14), 0, 0, 0);
         balanceRow.addView(balanceText, new LinearLayout.LayoutParams(0, -2, 1f));
         apiCard.addView(balanceRow);
+
+        Button wizardBtn = Ui.button(this, "重新运行设置向导", p.funcBg, p.funcText, p.ripple);
+        wizardBtn.setOnClickListener(v -> {
+            syncFromViews();
+            prefs.save(this);
+            startActivity(new Intent(this, SetupWizardActivity.class));
+        });
+        LinearLayout.LayoutParams wizardLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
+        wizardLp.setMargins(0, Ui.dp(this, 14), 0, 0);
+        apiCard.addView(wizardBtn, wizardLp);
         content.addView(apiCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -502,6 +512,17 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshBatteryState();
+        // 从设置向导返回时，把新填的 Key / 地址 / 模型同步进输入框
+        prefs = Prefs.load(this);
+        if (baseEdit != null && !baseEdit.getText().toString().trim().equals(prefs.base)) {
+            baseEdit.setText(prefs.base);
+        }
+        if (keyEdit != null && !keyEdit.getText().toString().trim().equals(prefs.key)) {
+            keyEdit.setText(prefs.key);
+        }
+        if (modelEdit != null && !modelEdit.getText().toString().trim().equals(prefs.model)) {
+            modelEdit.setText(prefs.model);
+        }
     }
 
     private void showBatteryDialog() {

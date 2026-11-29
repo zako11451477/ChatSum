@@ -173,6 +173,58 @@ class Summarizer {
         return ids;
     }
 
+    /**
+     * 向导里的连通性测试：只发一次请求，失败立刻返回，不让用户在向导里等三轮重试。
+     * 返回模型的原话（通常就是 OK），用于确认「地址 + Key + 模型名」三件都对。
+     */
+    static String testConnection(Prefs p) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("model", p.model);
+        JSONArray messages = new JSONArray();
+        messages.put(new JSONObject().put("role", "user").put("content", "只回复 OK，不要其它内容"));
+        body.put("messages", messages);
+        body.put("stream", false);
+        body.put("max_tokens", 16);
+        String resp = requestOnce("POST", trimSlash(p.base) + "/chat/completions",
+                p.key, body.toString());
+        JSONObject json = new JSONObject(resp);
+        String content = json.getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").optString("content", "").trim();
+        return content.isEmpty() ? "OK" : content;
+    }
+
+    /** 把技术异常翻译成用户能照着处理的下一步。 */
+    static String explain(Throwable e) {
+        int code = 0;
+        Throwable cur = e;
+        while (cur != null) {
+            if (cur instanceof HttpException) {
+                code = ((HttpException) cur).code;
+                break;
+            }
+            cur = cur.getCause();
+        }
+        switch (code) {
+            case 401:
+                return "Key 不对或已失效。请到服务商后台重新生成一个，再完整粘贴进来（注意别带空格）。";
+            case 402:
+                return "账户余额不足。先充值再试，DeepSeek 最低 1 元起。";
+            case 403:
+                return "这个 Key 没有调用该模型的权限，或账号被限制。换一个模型或换账号试试。";
+            case 404:
+                return "接口地址或模型名不对。检查 Base URL 是否以 /v1 结尾，模型名是否拼错。";
+            case 429:
+                return "请求太频繁，等十几秒再点一次。";
+            default:
+                break;
+        }
+        if (isNetworkFailure(e)) {
+            return "连不上服务器。检查网络，关掉 VPN 或换 Wi-Fi 再试。";
+        }
+        String m = e.getMessage();
+        return m == null || m.trim().isEmpty() ? "未知错误，请重试。" : m;
+    }
+
     private static String request(String method, String url, String key, String body,
                                   RetryListener listener) throws Exception {
         Exception last = null;

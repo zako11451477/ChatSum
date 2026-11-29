@@ -3,6 +3,7 @@ package com.workbuddy.chatsum;
 import android.app.Activity;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -54,7 +55,7 @@ public class MainActivity extends Activity {
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
     private volatile boolean summaryRunning;
     private BaseAdapter adapter;
-    private TextView uploadInfo, progressText, emptyHint;
+    private TextView uploadInfo, progressText, emptyHint, setupBanner;
     private ProgressBar bar;
     private EditText fileName;
     private Button startBtn, aiBtn;
@@ -98,6 +99,19 @@ public class MainActivity extends Activity {
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         header.addView(settings);
         root.addView(header);
+
+        // 未配置 API 时的提示条：点一下回到设置向导
+        setupBanner = Ui.text(this, "还没有配置 API Key，点这里完成设置 →", 13, p.primary);
+        setupBanner.setGravity(Gravity.CENTER);
+        setupBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        GradientDrawable bannerBg = new GradientDrawable();
+        bannerBg.setColor(Theme.withAlpha(p.primary, 0x1C));
+        bannerBg.setCornerRadius(Ui.dp(this, 14));
+        setupBanner.setBackground(bannerBg);
+        setupBanner.setOnClickListener(v ->
+                startActivity(new Intent(this, SetupWizardActivity.class)));
+        root.addView(setupBanner, Ui.margins(0, Ui.dp(this, 14), 0, 0));
+        setupBanner.setVisibility(prefs.key.trim().isEmpty() ? View.VISIBLE : View.GONE);
 
         ListView listView = new ListView(this);
         listView.setDividerHeight(0);
@@ -193,12 +207,19 @@ public class MainActivity extends Activity {
 
         setContentView(Ui.withWallpaper(this, root,
                 Theme.wallpaperRes(p.wallpaper), p.bg, p.night));
+
+        if (!prefs.wizardDone) {
+            startActivity(new Intent(this, SetupWizardActivity.class));
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         prefs = Prefs.load(this);
+        if (setupBanner != null) {
+            setupBanner.setVisibility(prefs.key.trim().isEmpty() ? View.VISIBLE : View.GONE);
+        }
         if (!summaryRunning && (!prefs.theme.equals(appliedTheme)
                 || prefs.wallpaper != appliedWallpaper)) {
             recreate();
