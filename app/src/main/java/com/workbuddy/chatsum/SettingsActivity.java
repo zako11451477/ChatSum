@@ -313,6 +313,83 @@ public class SettingsActivity extends Activity {
         refreshBatteryState();
         content.addView(runCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
+        // ================= 总结精细度 =================
+        LinearLayout detailCard = Ui.card(this, p.digitBg);
+        detailCard.addView(Ui.title(this, "总结精细度", p.textPrimary));
+        Switch detailSwitch = makeSwitch("启用精细度控制", prefs.detailEnabled);
+        detailCard.addView(detailSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+        TextView detailRule = Ui.text(this,
+                "开启后用下面三档控制保留多少细节，档位会随总结请求一起发给模型；"
+                        + "关闭则完全沿用原来的总结方式，请求里不会多出任何标签。",
+                12, p.textSecondary);
+        detailRule.setPadding(0, Ui.dp(this, 4), 0, 0);
+        detailCard.addView(detailRule);
+
+        final String[] detailDescs = {
+                "只留主线：目标、结论、必须记住的事实。过程、参数、逐日行程压缩成一两句，适合快速回顾。",
+                "主线加重要细节：关键数据、结论、待办逐条保留，寒暄、重复解释和被否决的方案省略。",
+                "尽量完整：时间、地点、金额、型号、链接与逐日行程分别成行；字数上限自动放宽到 1.5 倍。"
+        };
+
+        LinearLayout detailRow = new LinearLayout(this);
+        detailRow.setOrientation(LinearLayout.HORIZONTAL);
+        detailRow.setPadding(0, Ui.dp(this, 14), 0, 0);
+        detailCard.addView(detailRow);
+
+        final TextView detailDesc = Ui.text(this, "", 12, p.textSecondary);
+        detailDesc.setPadding(0, Ui.dp(this, 12), 0, 0);
+        detailCard.addView(detailDesc);
+
+        final TextView[] detailPills = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            TextView pill = Ui.text(this, Prefs.DETAIL_NAMES[i], 14, p.funcText);
+            pill.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            detailPills[i] = pill;
+            detailRow.addView(pill, lp);
+        }
+
+        final Runnable refreshDetail = () -> {
+            boolean on = prefs.detailEnabled;
+            int cur = Math.max(0, Math.min(2, prefs.detail));
+            for (int i = 0; i < detailPills.length; i++) {
+                boolean sel = on && cur == i;
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(Ui.dp(this, 100));
+                gd.setColor(sel ? p.primary : p.funcBg);
+                detailPills[i].setBackground(gd);
+                detailPills[i].setTextColor(sel ? p.onPrimary : (on ? p.funcText : p.textSecondary));
+                detailPills[i].setAlpha(on ? 1f : 0.45f);
+                detailPills[i].setTypeface(Typeface.create(
+                        sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            }
+            detailDesc.setText(detailDescs[cur]);
+            detailDesc.setAlpha(on ? 1f : 0.55f);
+        };
+
+        // 点击只改 prefs，重绘统一交给 refreshDetail，避免三个胶囊样式不同步
+        for (int i = 0; i < 3; i++) {
+            final int lv = i;
+            detailPills[i].setOnClickListener(v -> {
+                if (!prefs.detailEnabled) {
+                    toast("先打开上面的开关，再选档位");
+                    return;
+                }
+                if (prefs.detail == lv) return;
+                prefs.detail = lv;
+                prefs.save(this);
+                refreshDetail.run();
+            });
+        }
+        detailSwitch.setOnCheckedChangeListener((b, checked) -> {
+            prefs.detailEnabled = checked;
+            prefs.save(this);
+            refreshDetail.run();
+        });
+        refreshDetail.run();
+        content.addView(detailCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         // ================= 分段启用设置 =================
         LinearLayout segCard = Ui.card(this, p.digitBg);
         segCard.addView(Ui.title(this, "分段启用设置", p.textPrimary));

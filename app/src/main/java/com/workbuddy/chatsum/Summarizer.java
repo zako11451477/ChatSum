@@ -125,15 +125,55 @@ class Summarizer {
 
     /** 正常总结/合并只需历史分支策略；风格和画像由独立请求完成，避免每段重复生成。 */
     static String summaryTags(Prefs p) {
-        return p.includeHistory
+        String history = p.includeHistory
                 ? "<history_policy>区分当前最终分支与已废弃版本；旧版本仅用于说明修改，不得作为当前事实。</history_policy>"
                 : "<history_policy>仅总结最终生效分支。</history_policy>";
+        String detail = detailTag(p);
+        return detail.isEmpty() ? history : history + "\n" + detail;
     }
 
     static String mergeTags(Prefs p) {
-        return summaryTags(p)
-                + "\n<merge_policy>合并各段时保留明确事实；同一事实在不同段落冲突时并列标注，"
-                + "不得用推测覆盖用户陈述，也不得把缺少的内容补成事实。</merge_policy>";
+        StringBuilder sb = new StringBuilder(summaryTags(p));
+        sb.append("\n<merge_policy>合并各段时保留明确事实；同一事实在不同段落冲突时并列标注，")
+                .append("不得用推测覆盖用户陈述，也不得把缺少的内容补成事实。</merge_policy>");
+        if (p.detailEnabled && p.detail == 2) {
+            sb.append("\n<merge_policy_detail>合并时逐条保留各段已列出的时间、地点、人物、金额、型号、"
+                    + "链接与行程条目，不得为了缩短篇幅合并同类项或删除具体细节。</merge_policy_detail>");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 精细度标签。关闭开关时返回空串，请求与原版完全一致。
+     * 用标签而不是改系统提示词，用户可以同时保留自己的提示词。
+     */
+    static String detailTag(Prefs p) {
+        if (!p.detailEnabled) return "";
+        int lv = Math.max(0, Math.min(2, p.detail));
+        StringBuilder sb = new StringBuilder();
+        sb.append("<detail level=\"").append(lv).append("\" name=\"")
+                .append(Prefs.DETAIL_NAMES[lv]).append("\">");
+        if (lv == 0) {
+            sb.append("只保留主线：目标、最终结论、必须记住的关键事实和仍未完成的事项。"
+                    + "过程、备选方案、举例、参数与逐日安排一律省略，用一两句话概括，不逐条罗列。");
+        } else if (lv == 1) {
+            sb.append("保留主线与重要细节：关键数据、结论、明确的待办和限制条件逐条写出；"
+                    + "寒暄、重复解释、被否决的方案和被修改掉的旧结论省略。");
+        } else {
+            sb.append("尽可能完整保留可复述的具体信息：时间、日期、地点、人名、金额、数量、型号、链接、"
+                    + "版本号、参数配置，以及行程安排按天或按项逐条列出。不同条目分别成行，不合并成一句；"
+                    + "信息密度优先于篇幅，宁可略长也不要省略可执行细节。");
+        }
+        sb.append("</detail>");
+        return sb.toString();
+    }
+
+    /** 精细度对字数上限的影响：粗略压缩、精确放宽。关闭开关时原样返回。 */
+    static int detailChars(Prefs p, int base) {
+        if (!p.detailEnabled) return base;
+        if (p.detail == 0) return Math.max(150, Math.round(base * 0.7f));
+        if (p.detail == 2) return Math.min(20000, Math.round(base * 1.5f));
+        return base;
     }
 
     /** AI 分析 zip 结构：识别哪些文件是对话、标题是什么。返回模型原始文本。 */

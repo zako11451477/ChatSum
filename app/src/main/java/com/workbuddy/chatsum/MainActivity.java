@@ -525,7 +525,8 @@ public class MainActivity extends Activity {
 
         if (n <= 1) {
             String payload = Summarizer.taggedRequest("对话总结", "single", 0, 1,
-                    prefs.perSegChars, "dialogue", dialogue, Summarizer.summaryTags(prefs));
+                    Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
+                    Summarizer.summaryTags(prefs));
             String base = Summarizer.chat(prefs, payload, retryListener);
             return appendMigrationSections(c, base, idx, total);
         }
@@ -551,7 +552,8 @@ public class MainActivity extends Activity {
                                 + " · 第 " + (segIdx + 1) + "/" + segTotal + " 段"));
                 try {
                     String payload = Summarizer.taggedRequest("对话总结", "segment", j, parts.size(),
-                            prefs.perSegChars, "dialogue", parts.get(j), Summarizer.summaryTags(prefs));
+                            Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", parts.get(j),
+                            Summarizer.summaryTags(prefs));
                     r = Summarizer.chat(prefs, payload, retryListener);
                 } catch (Exception e) {
                     if (!summaries.isEmpty()) {
@@ -585,7 +587,7 @@ public class MainActivity extends Activity {
             }
             try {
                 String payload = Summarizer.taggedRequest("合并总结", "merge", 0, 1,
-                        prefs.totalChars, "segment_summaries", body.toString(),
+                        Summarizer.detailChars(prefs, prefs.totalChars), "segment_summaries", body.toString(),
                         Summarizer.mergeTags(prefs));
                 base = Summarizer.chat(prefs, payload, retryListener);
             } catch (Exception e) {
@@ -602,7 +604,8 @@ public class MainActivity extends Activity {
         return c.fileName + "|" + c.size + "|" + prefs.base.trim() + "|" + prefs.model.trim()
                 + "|" + prefs.includeHistory + "|" + prefs.segmentEnabled + "|" + prefs.segments
                 + "|" + prefs.perSegChars + "|" + prefs.mergeResults + "|" + prefs.totalChars
-                + "|" + prefs.effectivePrompt().hashCode();
+                + "|" + prefs.effectivePrompt().hashCode()
+                + "|" + prefs.detailEnabled + "|" + (prefs.detailEnabled ? prefs.detail : -1);
     }
 
     /** 可选附加迁移信息；单项失败不影响已经完成的正文总结。 */
