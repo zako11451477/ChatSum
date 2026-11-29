@@ -1,0 +1,135 @@
+package com.workbuddy.chatsum;
+
+import android.content.Context;
+import android.net.Uri;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * 壁纸包：应用不内置任何图片，用户自行把 ZIP 放进手机后从这里导入。
+ * 解压到私有目录，再由用户在列表里挑一张应用。
+ */
+class WallpaperZip {
+
+    static final int MAX_ENTRIES = 40;               // 条目数上限，防目录炸弹
+    static final long MAX_ENTRY = 12L * 1024 * 1024; // 单张 12MB
+    static final long MAX_TOTAL = 60L * 1024 * 1024; // 解压总量 60MB
+
+    static File dir(Context c) {
+        return new File(new File(c.getFilesDir(), "wall"), "pkg");
+    }
+
+    /** 解压 ZIP 中的图片，返回文件列表（可能为空）。异常交给调用方提示。 */
+    static List<File> importZip(Context c, Uri uri) throws IOException {
+        File dir = dir(c);
+        clearDir(dir);
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建壁纸目录");
+
+        List<File> out = new ArrayList<>();
+        InputStream raw = c.getContentResolver().openInputStream(uri);
+        if (raw == null) throw new IOException("无法读取这个文件");
+        ZipInputStream zin = new ZipInputStream(new BufferedInputStream(raw));
+        long total = 0;
+        int seen = 0;
+        boolean full = false;
+        try {
+            ZipEntry e;
+            while (!full && (e = zin.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                if (++seen > MAX_ENTRIES) break;
+
+                String name = e.getName();
+                String base = name.substring(name.lastIndexOf('/') + 1);
+                if (base.startsWith(".")) continue;       // ._xxx / 隐藏文件
+                if (name.startsWith("__MACOSX")) continue;
+                String ext = extOf(base);
+                if (ext == null) continue;                // 非图片直接跳过
+                if (e.getSize() > MAX_ENTRY) continue;    // 已知大文件不解
+
+                File dest = new File(dir, "w" + (out.size() + 1) + ext);
+                long written = 0;
+                boolean ok = true;
+                FileOutputStream fos = new FileOutputStream(dest);
+                try {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = zin.read(buf)) != -1) {
+                        written += n;
+                        total += n;
+                        if (written > MAX_ENTRY || total > MAX_TOTAL) {
+                            ok = false;
+                            full = total > MAX_TOTAL;
+                            break;
+                        }
+                        fos.write(buf, 0, n);
+                    }
+                } finally {
+                    fos.close();
+                }
+                if (!ok || written == 0) dest.delete();
+                else out.add(dest);
+            }
+        } finally {
+            try {
+                zin.close();
+            } catch (IOException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** 把选中的一张复制成当前壁纸；文件名带时间戳，换图后主界面能检测到变化。 */
+    static File activate(Context c, File src) throws IOException {
+        File wall = new File(c.getFilesDir(), "wall");
+        if (!wall.exists() && !wall.mkdirs()) throw new IOException("无法创建壁纸目录");
+        File dest = new File(wall, "active_" + System.currentTimeMillis() + ".img");
+        InputStream in = new java.io.FileInputStream(src);
+        FileOutputStream out = new FileOutputStream(dest);
+        try {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        } finally {
+            in.close();
+            out.close();
+        }
+        // 旧的当前壁纸一并回收，只留最新一张
+        File[] fs = wall.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                if (f.isFile() && f.getName().startsWith("active_")
+                        && !f.getName().equals(dest.getName())) {
+                    f.delete();
+                }
+            }
+        }
+        return dest;
+    }
+
+    static void clearDir(File dir) {
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (f.isDirectory()) clearDir(f);
+            else f.delete();
+        }
+    }
+
+    static String extOf(String name) {
+        int i = name.lastIndexOf('.');
+        if (i < 0) return null;
+        String e = name.substring(i).toLowerCase();
+        if (e.equals(".jpg") || e.equals(".jpeg")) return ".jpg";
+        if (e.equals(".png")) return ".png";
+        if (e.equals(".webp")) return ".webp";
+        return null;
+    }
+}

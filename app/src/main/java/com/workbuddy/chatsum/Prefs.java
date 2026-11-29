@@ -53,8 +53,8 @@ class Prefs {
     boolean detailEnabled = false; // 精细度控制开关：关闭时沿用原有总结风格
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
-    int wallpaper = 0;             // 0 无壁纸 / 1 内置壁纸一 / 2 内置壁纸二 / 3 自定义
-    String wallPath = "";          // 自定义壁纸路径（应用私有目录，重启后仍有效）
+    int wallpaper = 0;             // 0 无壁纸 / 1 已启用（图片来自相册或导入的 ZIP）
+    String wallPath = "";          // 当前壁纸文件路径（应用私有目录，重启后仍有效）
 
     static Prefs load(Context c) {
         SharedPreferences sp = c.getSharedPreferences("cfg", Context.MODE_PRIVATE);
@@ -81,6 +81,15 @@ class Prefs {
         p.theme = sp.getString("theme", Theme.AUTO);
         p.wallpaper = sp.getInt("wallpaper", 0);
         p.wallPath = sp.getString("wallPath", "");
+        // 旧版把壁纸图打进包里（1/2），现已移除：找不到文件就回落到纯色背景
+        if (p.wallPath == null) p.wallPath = "";
+        if (p.wallpaper == 0 || p.wallPath.trim().isEmpty()
+                || !new java.io.File(p.wallPath).exists()) {
+            p.wallpaper = 0;
+            p.wallPath = "";
+        } else {
+            p.wallpaper = 1;
+        }
         return p;
     }
 

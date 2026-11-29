@@ -24,21 +24,32 @@ class Theme {
         return p == null ? 0xFF6C4EB8 : p[4];
     }
 
-    static int wallpaperRes(int which) {
-        if (which == 1) return R.drawable.wallpaper_1;
-        if (which == 2) return R.drawable.wallpaper_2;
-        return 0;
+    /** 当前壁纸：来自应用私有目录的图片文件；无壁纸返回 null。 */
+    static Drawable wallpaperDrawable(Context c, Prefs p) {
+        if (p.wallpaper == 0) return null;
+        Bitmap bmp = decodeWallpaper(c, p.wallPath);
+        return bmp == null ? null : new BitmapDrawable(c.getResources(), bmp);
     }
 
-    /** 当前壁纸：内置资源或用户自选的文件；无壁纸返回 null。 */
-    static Drawable wallpaperDrawable(Context c, Prefs p) {
-        if (p.wallpaper == 3) {
-            Bitmap bmp = decodeWallpaper(c, p.wallPath);
-            if (bmp != null) return new BitmapDrawable(c.getResources(), bmp);
+    /** 取一张小缩略图（列表用），避免整张大图进内存。 */
+    static Bitmap thumb(String path, int sizePx) {
+        if (path == null || path.trim().isEmpty()) return null;
+        BitmapFactory.Options probe = new BitmapFactory.Options();
+        probe.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, probe);
+        if (probe.outWidth <= 0 || probe.outHeight <= 0) return null;
+        int sample = 1;
+        while (probe.outWidth / (sample * 2) >= sizePx
+                && probe.outHeight / (sample * 2) >= sizePx) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        try {
+            return BitmapFactory.decodeFile(path, opts);
+        } catch (Throwable t) {
             return null;
         }
-        int res = wallpaperRes(p.wallpaper);
-        return res == 0 ? null : c.getResources().getDrawable(res);
     }
 
     /** 按屏幕尺寸采样解码，避免大图直接进内存导致 OOM。 */

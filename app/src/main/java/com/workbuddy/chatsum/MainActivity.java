@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     private EditText fileName;
     private Button startBtn, aiBtn;
     private String appliedTheme;
-    private int appliedWallpaper;
+    private String appliedWallPath;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         prefs = Prefs.load(this);
         p = P.obtain(this, prefs);
         appliedTheme = prefs.theme;
-        appliedWallpaper = prefs.wallpaper;
+        appliedWallPath = prefs.wallPath;
 
         getWindow().setStatusBarColor(p.bg);
         getWindow().setNavigationBarColor(p.bg);
@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
             setupBanner.setVisibility(prefs.key.trim().isEmpty() ? View.VISIBLE : View.GONE);
         }
         if (!summaryRunning && (!prefs.theme.equals(appliedTheme)
-                || prefs.wallpaper != appliedWallpaper)) {
+                || !prefs.wallPath.equals(appliedWallPath))) {
             recreate();
         }
     }

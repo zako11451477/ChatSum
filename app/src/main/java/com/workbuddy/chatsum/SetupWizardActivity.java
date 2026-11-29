@@ -245,6 +245,9 @@ public class SetupWizardActivity extends Activity {
         baseEdit.setText(base);
         content.addView(baseEdit);
         content.addView(desc("用中转或代理地址时，直接改这里；地址结尾要带 /v1。", 6));
+
+        content.addView(desc("壁纸说明：应用不内置任何图片，装好就是纯色背景。需要壁纸时，"
+                + "可自行从相册选图，或把下载的 ZIP 包放进手机后在「设置 → 外观 → 导入壁纸包」里导入。", 16));
     }
 
     private View providerRow(final int idx) {

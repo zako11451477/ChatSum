@@ -109,18 +109,40 @@ public class SettingsActivity extends Activity {
         }
 
         lookCard.addView(Ui.label(this, "背景壁纸", p.textSecondary));
+        LinearLayout stateLine = new LinearLayout(this);
+        stateLine.setOrientation(LinearLayout.HORIZONTAL);
+        stateLine.setGravity(Gravity.CENTER_VERTICAL);
+        stateLine.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 10), Ui.dp(this, 4));
         TextView wallState = Ui.text(this, wallStateText(), 12, p.textSecondary);
-        wallState.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 4));
-        lookCard.addView(wallState);
+        stateLine.addView(wallState, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (prefs.wallpaper != 0) {
+            TextView clear = Ui.text(this, "关闭壁纸", 12, p.primary);
+            clear.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            clear.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+            GradientDrawable cmask = new GradientDrawable();
+            cmask.setColor(0xFFFFFFFF);
+            cmask.setCornerRadius(Ui.dp(this, 8));
+            clear.setBackground(new RippleDrawable(ColorStateList.valueOf(p.ripple), null, cmask));
+            clear.setOnClickListener(v -> disableWallpaper());
+            stateLine.addView(clear);
+        }
+        lookCard.addView(stateLine);
 
         lookCard.addView(divider());
         lookCard.addView(actionRow("自定义壁纸",
                 "从相册选图，存到应用私有目录",
                 this::pickCustomWallpaper));
         lookCard.addView(divider());
-        lookCard.addView(actionRow("内置壁纸",
-                "可能含 NSFW 画面，需主动选择",
-                this::confirmBuiltinWallpaper));
+        lookCard.addView(actionRow("导入壁纸包",
+                "选择 ZIP 文件，一次导入多张",
+                this::pickWallpaperZip));
+        final java.io.File[] pkg = pkgFiles();
+        if (pkg.length > 0) {
+            lookCard.addView(divider());
+            lookCard.addView(actionRow("从壁纸包选择",
+                    "已导入 " + pkg.length + " 张，点这里切换",
+                    () -> showPkgPicker(pkg)));
+        }
         content.addView(lookCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         LinearLayout apiCard = Ui.card(this, p.digitBg);
@@ -518,9 +540,13 @@ public class SettingsActivity extends Activity {
         return v;
     }
 
-    /** 设置项样式的链接行：标题 + 副标题 + 箭头，整行可点。 */
     /** 可点击的设置行：标题 + 副标题 + 箭头。 */
     private View actionRow(String name, String sub, Runnable action) {
+        return actionRow(name, sub, null, action);
+    }
+
+    /** 带徽章的设置行：徽章在标题右侧，用于在列表层直接暴露风险。 */
+    private View actionRow(String name, String sub, String badge, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -529,9 +555,26 @@ public class SettingsActivity extends Activity {
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = Ui.text(this, name, 15, p.textPrimary);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        texts.addView(t);
+        titleLine.addView(t);
+        if (badge != null) {
+            TextView b = Ui.text(this, badge, 10, p.primary);
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Theme.withAlpha(p.primary, 0x22));
+            bg.setCornerRadius(Ui.dp(this, 5));
+            b.setBackground(bg);
+            b.setPadding(Ui.dp(this, 5), Ui.dp(this, 1), Ui.dp(this, 5), Ui.dp(this, 1));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.leftMargin = Ui.dp(this, 7);
+            titleLine.addView(b, blp);
+        }
+        texts.addView(titleLine, new LinearLayout.LayoutParams(-2, -2));
         TextView s = Ui.text(this, sub, 12, p.textSecondary);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         texts.addView(s);
@@ -551,9 +594,7 @@ public class SettingsActivity extends Activity {
     }
 
     private String wallStateText() {
-        if (prefs.wallpaper == 3) return "当前：自定义壁纸";
-        if (prefs.wallpaper == 1) return "当前：内置壁纸 1";
-        if (prefs.wallpaper == 2) return "当前：内置壁纸 2";
+        if (prefs.wallpaper == 1) return "当前：已启用壁纸";
         return "当前：无壁纸（纯色背景）";
     }
 
@@ -569,32 +610,168 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    /** 内置壁纸含 NSFW 画面：先说明，再让用户主动选。 */
-    private void confirmBuiltinWallpaper() {
-        new AlertDialog.Builder(this)
-                .setTitle("关于内置壁纸")
-                .setMessage("内置壁纸中包含可能被视为成人向（NSFW）的插画，不适合在公共或工作场合查看。\n\n"
-                        + "默认不显示预览，也不会自动启用；只有你在这里主动选择后才会应用，随时可以关闭。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("我已了解，继续", (d, w) -> pickBuiltinWallpaper())
-                .show();
+    /** 一键回到纯色背景，并回收当前壁纸文件。 */
+    private void disableWallpaper() {
+        prefs.wallpaper = 0;
+        prefs.wallPath = "";
+        removeActive();
+        prefs.save(this);
+        recreate();
     }
 
-    private void pickBuiltinWallpaper() {
-        final String[] items = {"壁纸 1", "壁纸 2", "不使用壁纸（纯色背景）"};
-        new AlertDialog.Builder(this)
-                .setTitle("选择内置壁纸")
-                .setItems(items, (d, which) -> {
-                    if (which == 2) {
-                        prefs.wallpaper = 0;
-                    } else {
-                        prefs.wallpaper = which + 1;
-                        prefs.wallPath = "";
-                    }
-                    prefs.save(this);
-                    recreate();
-                })
-                .show();
+    /** 当前壁纸是副本（最多 40MB），关闭时删掉，避免残留。 */
+    private void removeActive() {
+        try {
+            java.io.File wall = new java.io.File(getFilesDir(), "wall");
+            java.io.File[] fs = wall.listFiles();
+            if (fs == null) return;
+            for (java.io.File f : fs) {
+                if (f.isFile() && f.getName().startsWith("active_")) f.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 壁纸包里已经导入的图片，按导入顺序排列。 */
+    private java.io.File[] pkgFiles() {
+        java.io.File dir = WallpaperZip.dir(this);
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return new java.io.File[0];
+        java.util.List<java.io.File> list = new java.util.ArrayList<>();
+        for (java.io.File f : fs) {
+            if (f.isFile() && WallpaperZip.extOf(f.getName()) != null) list.add(f);
+        }
+        java.util.Collections.sort(list, (a, b) -> a.getName().compareTo(b.getName()));
+        return list.toArray(new java.io.File[0]);
+    }
+
+    private void pickWallpaperZip() {
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("*/*");
+        it.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        try {
+            startActivityForResult(it, 5);
+        } catch (Exception e) {
+            toast("没有可用的文件管理应用");
+        }
+    }
+
+    /** 解压放到后台线程，压缩包可能有几十 MB。 */
+    private void importWallpaperZip(final Uri uri) {
+        toast("正在解压壁纸包…");
+        new Thread(() -> {
+            String err = null;
+            java.io.File[] files = new java.io.File[0];
+            try {
+                java.util.List<java.io.File> list = WallpaperZip.importZip(this, uri);
+                files = list.toArray(new java.io.File[0]);
+            } catch (Exception e) {
+                err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final String ferr = err;
+            final java.io.File[] ffiles = files;
+            runOnUiThread(() -> {
+                if (ferr != null) {
+                    toast("导入失败：" + ferr);
+                    return;
+                }
+                if (ffiles.length == 0) {
+                    toast("这个 ZIP 里没有找到 JPG / PNG / WebP 图片");
+                    return;
+                }
+                showPkgPicker(ffiles);
+            });
+        }).start();
+    }
+
+    private void showPkgPicker(final java.io.File[] files) {
+        final String[] names = new String[files.length];
+        for (int i = 0; i < files.length; i++) {
+            String n = files[i].getName();
+            names[i] = "壁纸 " + n.substring(1, n.lastIndexOf('.'));
+        }
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setDivider(null);
+        list.setAdapter(new PkgAdapter(files, names));
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("选择一张作为壁纸（共 " + files.length + " 张）")
+                .setView(list)
+                .setNegativeButton("取消", null)
+                .create();
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            dlg.dismiss();
+            applyPkgWallpaper(files[position]);
+        });
+        dlg.show();
+    }
+
+    private void applyPkgWallpaper(final java.io.File src) {
+        try {
+            java.io.File dest = WallpaperZip.activate(this, src);
+            prefs.wallPath = dest.getAbsolutePath();
+            prefs.wallpaper = 1;
+            prefs.save(this);
+            toast("已应用壁纸");
+            recreate();
+        } catch (Exception e) {
+            toast("应用失败：" + e.getMessage());
+        }
+    }
+
+    /** 带缩略图的选择列表：图片是用户自己导入的，可以安全预览。 */
+    private class PkgAdapter extends android.widget.BaseAdapter {
+        private final java.io.File[] files;
+        private final String[] names;
+
+        PkgAdapter(java.io.File[] files, String[] names) {
+            this.files = files;
+            this.names = names;
+        }
+
+        @Override
+        public int getCount() {
+            return files.length;
+        }
+
+        @Override
+        public Object getItem(int i) {
+            return files[i];
+        }
+
+        @Override
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override
+        public View getView(int i, View convert, android.view.ViewGroup parent) {
+            LinearLayout row = new LinearLayout(SettingsActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(SettingsActivity.this, 20), Ui.dp(SettingsActivity.this, 8),
+                    Ui.dp(SettingsActivity.this, 20), Ui.dp(SettingsActivity.this, 8));
+
+            android.widget.ImageView thumb = new android.widget.ImageView(SettingsActivity.this);
+            int size = Ui.dp(SettingsActivity.this, 52);
+            thumb.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+            thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(p.funcBg);
+            mask.setCornerRadius(Ui.dp(SettingsActivity.this, 10));
+            thumb.setBackground(mask);
+            thumb.setClipToOutline(true);
+            android.graphics.Bitmap bmp = Theme.thumb(files[i].getAbsolutePath(),
+                    Ui.dp(SettingsActivity.this, 96));
+            if (bmp != null) thumb.setImageBitmap(bmp);
+            row.addView(thumb);
+
+            TextView t = Ui.text(SettingsActivity.this, names[i], 15, p.textPrimary);
+            t.setPadding(Ui.dp(SettingsActivity.this, 14), 0, 0, 0);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            return row;
+        }
     }
 
     private View linkRow(String name, String sub, String url) {
@@ -997,6 +1174,10 @@ public class SettingsActivity extends Activity {
             saveCustomWallpaper(data.getData());
             return;
         }
+        if (requestCode == 5 && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            importWallpaperZip(data.getData());
+            return;
+        }
         if (requestCode == 3 && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             try {
@@ -1032,7 +1213,7 @@ public class SettingsActivity extends Activity {
                 toast("无法创建壁纸目录");
                 return;
             }
-            java.io.File dest = new java.io.File(dir, "custom.img");
+            java.io.File dest = new java.io.File(dir, "active_" + System.currentTimeMillis() + ".img");
             in = getContentResolver().openInputStream(uri);
             if (in == null) {
                 toast("无法读取这张图片");
@@ -1051,6 +1232,16 @@ public class SettingsActivity extends Activity {
             out.close();
             out = null;
 
+            java.io.File[] olds = dir.listFiles();
+            if (olds != null) {
+                for (java.io.File f : olds) {
+                    if (f.isFile() && f.getName().startsWith("active_")
+                            && !f.getName().equals(dest.getName())) {
+                        f.delete();
+                    }
+                }
+            }
+
             android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
             probe.inJustDecodeBounds = true;
             android.graphics.BitmapFactory.decodeFile(dest.getAbsolutePath(), probe);
@@ -1060,7 +1251,7 @@ public class SettingsActivity extends Activity {
                 return;
             }
             prefs.wallPath = dest.getAbsolutePath();
-            prefs.wallpaper = 3;
+            prefs.wallpaper = 1;
             prefs.save(this);
             toast("已应用自定义壁纸");
             recreate();
