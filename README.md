@@ -219,7 +219,7 @@ JieHua-wallpapers-1.0.zip
 
 ## 视频教程
 
-视频不随源码或 APK 分发，托管在 Releases 中：[`tutorial_720p30_786k.mp4`](https://github.com/zako11451477/JieHua/releases/latest)。
+视频不随源码或 APK 分发，托管在 Releases 中：[`tutorial_720p30_786k.mp4`](https://github.com/zako11451477/JieHua/releases/tag/v1.15)（录于 v1.15，界面与现在一致，只有应用名不同）。
 
 > 视频未经剪辑、一镜到底，中途有较多闲聊与口误，仅作娱乐性参考。实际操作请以 App 内界面和本文档为准。
 
