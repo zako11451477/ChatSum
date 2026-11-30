@@ -138,12 +138,13 @@ class WallpaperZip {
         return out;
     }
 
-    /** 只认 ChatSum-wallpapers/wallpapers/1wallpapers.jpg 这种带序号的结构。 */
+    /** 只认 …/wallpapers/1wallpapers.jpg 这种带序号的结构；包根直接放图也接受。 */
     private static boolean isStructured(String entry) {
         String lower = entry.toLowerCase(java.util.Locale.ROOT).replace('\\', '/');
-        if (!lower.contains("/wallpapers/")) return false;
         String base = lower.substring(lower.lastIndexOf('/') + 1);
-        return base.matches("^\\d+wallpapers?\\.(jpg|jpeg|png|webp)$");
+        if (!base.matches("^\\d+wallpapers?\\.(jpg|jpeg|png|webp)$")) return false;
+        // "wallpapers/1wallpapers.jpg" 开头没有斜杠，补一个再判断，避免漏掉包根目录
+        return !lower.contains("/") || ("/" + lower).contains("/wallpapers/");
     }
 
     private static int numberOf(String entry) {
