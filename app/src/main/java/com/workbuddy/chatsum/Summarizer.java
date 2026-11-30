@@ -143,6 +143,14 @@ class Summarizer {
 
     /** 正常总结/合并只需历史分支策略；风格和画像由独立请求完成，避免每段重复生成。 */
     static String summaryTags(Prefs p) {
+        return summaryTags(p, true);
+    }
+
+    /**
+     * @param allowCoherence 分段阶段传 false：每段都写「接着聊」会重复，
+     *                       只在单段总结和最终合并时要求。
+     */
+    static String summaryTags(Prefs p, boolean allowCoherence) {
         String history = p.includeHistory
                 ? "<history_policy>区分当前最终分支与已废弃版本；旧版本仅用于说明修改，不得作为当前事实。</history_policy>"
                 : "<history_policy>仅总结最终生效分支。</history_policy>";
@@ -151,19 +159,64 @@ class Summarizer {
                 ? "<content_policy>照实归纳，见系统提示词中的 content_policy。</content_policy>" : "";
         StringBuilder sb = new StringBuilder(history);
         if (!detail.isEmpty()) sb.append("\n").append(detail);
+        if (allowCoherence && p.coherence) sb.append("\n").append(coherenceTag());
         if (!content.isEmpty()) sb.append("\n").append(content);
         return sb.toString();
     }
 
+    /**
+     * 对话连贯性：让总结不只是「回顾」，而是能直接接上话。
+     * 对应「聊到一半上下文满了，换新对话接着说」这个核心场景。
+     */
+    static String coherenceTag() {
+        return "<continuity_policy>\n"
+                + "这份总结会被粘到新对话开头继续聊，读者要能毫无停顿地接着说下去。\n"
+                + "因此最后必须单独写一段，标题为「【接着聊】」，包含：\n"
+                + "- 此刻双方正在做什么、话题停在哪一步（例如正在挑饭店，已排除两家，还差最后决定）；\n"
+                + "- 已经确定的事实、约定和态度（谁在生气、谁在期待、答应了什么），不要只写事件经过；\n"
+                + "- 下一步最自然的接话点：给 1~3 个具体选项，或一句可以直接回的话；"
+                + "不要写「可以继续讨论」这类空话；\n"
+                + "- 称呼、语气和关系状态与原文一致，不要升格也不要抹平。\n"
+                + "【接着聊】之后不要再写总结或建议。\n"
+                + "</continuity_policy>";
+    }
+
     static String mergeTags(Prefs p) {
-        StringBuilder sb = new StringBuilder(summaryTags(p));
+        StringBuilder sb = new StringBuilder(summaryTags(p, false));
         sb.append("\n<merge_policy>合并各段时保留明确事实；同一事实在不同段落冲突时并列标注，")
                 .append("不得用推测覆盖用户陈述，也不得把缺少的内容补成事实。</merge_policy>");
         if (p.detailEnabled && p.detail == 2) {
             sb.append("\n<merge_policy_detail>合并时逐条保留各段已列出的时间、地点、人物、金额、型号、"
                     + "链接与行程条目，不得为了缩短篇幅合并同类项或删除具体细节。</merge_policy_detail>");
         }
+        if (p.coherence) sb.append("\n").append(coherenceTag());
         return sb.toString();
+    }
+
+    /**
+     * 说话性格提取的两种口径：
+     * 0 近期——只看最后一段，反映最近的情绪与状态（刚吵过架会更冲）；
+     * 1 通常——看整段最终分支，提炼长期稳定的说话方式。
+     */
+    static String styleSystem(int mode) {
+        if (mode == 0) {
+            return "你是 AI 对话风格迁移助手。只依据最终分支末尾最近的几条回复，提取 AI 此刻的状态："
+                    + "语气冷暖、情绪、对用户的态度、句子长短、称呼与口癖、动作描写习惯。"
+                    + "这是「近期状态」，可能和平时不同（例如刚被惹生气，说话变冲、变短）。"
+                    + "不要把它写成一贯性格，也不要用样本外的设定补齐。\n"
+                    + "严格输出两个区块：【AI 近期状态】和【新对话模仿指令】。"
+                    + "模仿指令要说明这是最近的状态，让新对话自然地接在这个情绪上，而不是当成永久人设。";
+        }
+        return "你是 AI 对话风格迁移助手。依据最终分支的多个片段，提炼 AI 长期稳定的说话方式："
+                + "人设、称呼、语气、口癖、情绪表达与动作描写习惯、回复长度和格式。"
+                + "忽略一次性的情绪波动、偶发的短回复和剧情里的临时状态；只写反复出现的特征。\n"
+                + "严格输出两个区块：【AI 说话风格】和【新对话模仿指令】。"
+                + "模仿指令要要求新对话自然延续这些特征，而不是机械复述设定。";
+    }
+
+    /** 与 styleSystem 对应的区块标题，写进 TXT。 */
+    static String styleTitle(int mode) {
+        return mode == 0 ? "【AI 近期状态】" : "【AI 说话风格】";
     }
 
     /**

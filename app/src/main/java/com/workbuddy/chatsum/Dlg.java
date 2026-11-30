@@ -40,6 +40,11 @@ final class Dlg {
         show(c, title, body, null, L.t("知道了"), null, null, false);
     }
 
+    /** 只有「知道了」，点完再做一件事（例如重建界面）。 */
+    static void alert(Context c, String title, String body, Runnable onClose) {
+        show(c, title, body, null, L.t("知道了"), onClose, null, false);
+    }
+
     /** 取消 / 确认。 */
     static void confirm(Context c, String title, String body, String okText, Runnable onOk) {
         show(c, title, body, L.t("取消"), okText, onOk, null, false);
@@ -190,7 +195,21 @@ final class Dlg {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = shell(c, p);
 
-        box.addView(heading(c, p, title, body));
+        // 标题固定，正文单独滚动：声明类长文本在小屏 + 大字号下会把按钮顶出屏幕
+        if (title != null && !title.trim().isEmpty()) {
+            box.addView(heading(c, p, title, null));
+        }
+        if (body != null && !body.trim().isEmpty()) {
+            TextView b = Ui.text(c, body, 14, p.textSecondary);
+            b.setLineSpacing(Ui.dp(c, 3), 1.35f);
+            MaxScrollView sv = new MaxScrollView(c);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.addView(b);
+            sv.setMaxHeight(Math.round(c.getResources().getDisplayMetrics().heightPixels * 0.56f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = Ui.dp(c, title == null || title.trim().isEmpty() ? 0 : 10);
+            box.addView(sv, lp);
+        }
 
         // 点确认之后 cancel 就不该再跑一遍
         final boolean[] confirmed = {false};
@@ -226,5 +245,26 @@ final class Dlg {
         gd.setColor(bg);
         gd.setCornerRadius(Ui.dp(c, radiusDp));
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), gd, null);
+    }
+
+    /** 限制最大高度的滚动容器：内容短时按内容高度，超出才滚动。 */
+    private static class MaxScrollView extends ScrollView {
+        private int maxHeight;
+
+        MaxScrollView(Context c) {
+            super(c);
+        }
+
+        void setMaxHeight(int h) {
+            maxHeight = h;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            if (maxHeight > 0 && getMeasuredHeight() > maxHeight) {
+                setMeasuredDimension(getMeasuredWidth(), maxHeight);
+            }
+        }
     }
 }

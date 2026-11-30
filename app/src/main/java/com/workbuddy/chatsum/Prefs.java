@@ -3,6 +3,11 @@ package com.workbuddy.chatsum;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
 /** 全部设置，SharedPreferences 持久化。 */
 class Prefs {
 
@@ -15,6 +20,26 @@ class Prefs {
             ""
     };
     static final String[] MODELS = {"gpt-4o-mini", "deepseek-chat", "moonshot-v1-8k", "glm-4-flash", ""};
+
+    /** 自定义供应商：可以存多个，随时切换。 */
+    static class Profile {
+        String name = "";
+        String base = "";
+        String key = "";
+        String model = "";
+
+        Profile() {
+        }
+
+        Profile(String name, String base, String key, String model) {
+            this.name = name;
+            this.base = base;
+            this.key = key;
+            this.model = model;
+        }
+    }
+
+    static final int CUSTOM_INDEX = PROVIDERS.length - 1;
 
     /** 总结精细度：0 粗略 / 1 较为细致 / 2 精确。 */
     static final String[] DETAIL_NAMES = {"粗略", "较为细致", "精确"};
@@ -44,13 +69,17 @@ class Prefs {
     boolean includeProfile = false; // 提取最终分支明确提到的用户信息、偏好与计划
 
     boolean segmentEnabled = true; // 分段启用开关
-    int segments = 1;              // 段数 1~20
+    int segments = 1;              // 段数 1~50
     int perSegChars = 600;         // 每段总结字数 100~10000
     int totalChars = 3000;         // 合并大总结总字数 1000~100000
     boolean mergeResults = true;   // 分段合并为大总结
     boolean keepAlive = true;      // 总结时启用前台服务与唤醒锁，降低后台断网概率
     boolean wizardDone = false;    // 首次设置向导是否已完成
     boolean contentLoose = false;  // 内容宽松：降低模型对成人向/敏感内容的拒答与删减
+    boolean coherence = true;      // 对话连贯性：总结末尾写清「接着聊」的落点
+    int styleMode = 1;             // 说话性格：0 近期 / 1 通常
+    String customProfiles = "";    // 自定义供应商列表（JSON）
+    String profileName = "";       // 当前选中的自定义供应商名称
     boolean detailEnabled = false; // 精细度控制开关：关闭时沿用原有总结风格
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
@@ -79,6 +108,10 @@ class Prefs {
         p.keepAlive = sp.getBoolean("keepAlive", true);
         p.wizardDone = sp.getBoolean("wizardDone", false);
         p.contentLoose = sp.getBoolean("contentLoose", false);
+        p.coherence = sp.getBoolean("coherence", true);
+        p.styleMode = sp.getInt("styleMode", 1);
+        p.customProfiles = sp.getString("customProfiles", "");
+        p.profileName = sp.getString("profileName", "");
         p.detailEnabled = sp.getBoolean("detailEnabled", false);
         p.detail = sp.getInt("detail", 1);
         p.theme = sp.getString("theme", Theme.AUTO);
@@ -117,6 +150,10 @@ class Prefs {
                 .putBoolean("keepAlive", keepAlive)
                 .putBoolean("wizardDone", wizardDone)
                 .putBoolean("contentLoose", contentLoose)
+                .putBoolean("coherence", coherence)
+                .putInt("styleMode", styleMode)
+                .putString("customProfiles", customProfiles)
+                .putString("profileName", profileName)
                 .putBoolean("detailEnabled", detailEnabled)
                 .putInt("detail", detail)
                 .putString("theme", theme)
@@ -124,6 +161,51 @@ class Prefs {
                 .putInt("wallpaper", wallpaper)
                 .putString("wallPath", wallPath)
                 .apply();
+    }
+
+    /** 已保存的自定义供应商；解析失败时当作空列表，不让一条坏数据毁掉整个设置页。 */
+    ArrayList<Profile> profiles() {
+        ArrayList<Profile> list = new ArrayList<>();
+        if (customProfiles == null || customProfiles.trim().isEmpty()) return list;
+        try {
+            JSONArray arr = new JSONArray(customProfiles);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                Profile pf = new Profile();
+                pf.name = o.optString("name", "");
+                pf.base = o.optString("base", "");
+                pf.key = o.optString("key", "");
+                pf.model = o.optString("model", "");
+                if (!pf.name.trim().isEmpty()) list.add(pf);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    void setProfiles(ArrayList<Profile> list) {
+        JSONArray arr = new JSONArray();
+        for (Profile pf : list) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("name", pf.name);
+                o.put("base", pf.base);
+                o.put("key", pf.key);
+                o.put("model", pf.model);
+                arr.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        customProfiles = arr.toString();
+    }
+
+    /** 按名称找已保存的供应商，找不到返回 null。 */
+    Profile profile(String name) {
+        for (Profile pf : profiles()) {
+            if (pf.name.equals(name)) return pf;
+        }
+        return null;
     }
 
     String effectivePrompt() {

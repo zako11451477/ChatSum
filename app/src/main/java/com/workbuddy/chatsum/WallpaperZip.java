@@ -27,16 +27,24 @@ class WallpaperZip {
         return new File(new File(c.getFilesDir(), "wall"), "pkg");
     }
 
-    /** 解压 ZIP 中的图片，返回文件列表（可能为空）。异常交给调用方提示。 */
+    /**
+     * 解压 ZIP 中的图片，返回文件列表（可能为空）。异常交给调用方提示。
+     *
+     * 推荐结构（也兼容平铺的旧包）：
+     * ChatSum-wallpapers-xxx.zip
+     *   └─ ChatSum-wallpapers/wallpapers/1wallpapers.jpg, 2wallpapers.jpg …
+     * 结构内的图片按文件名前的数字排序，方便一次导入多张后按预期顺序切换。
+     */
     static List<File> importZip(Context c, Uri uri) throws IOException {
         File dir = dir(c);
         clearDir(dir);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException(L.t("无法创建壁纸目录"));
 
-        List<File> out = new ArrayList<>();
-        InputStream raw = c.getContentResolver().openInputStream(uri);
-        if (raw == null) throw new IOException(L.t("无法读取这个文件"));
-        ZipInputStream zin = new ZipInputStream(new BufferedInputStream(raw));
+        List<File> raw = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        InputStream in = c.getContentResolver().openInputStream(uri);
+        if (in == null) throw new IOException(L.t("无法读取这个文件"));
+        ZipInputStream zin = new ZipInputStream(new BufferedInputStream(in));
         long total = 0;
         int seen = 0;
         boolean full = false;
@@ -54,7 +62,7 @@ class WallpaperZip {
                 if (ext == null) continue;                // 非图片直接跳过
                 if (e.getSize() > MAX_ENTRY) continue;    // 已知大文件不解
 
-                File dest = new File(dir, String.format("w%02d", out.size() + 1) + ext); // 补零，保证列表按顺序
+                File dest = new File(dir, String.format("raw_%03d", raw.size() + 1) + ext);
                 long written = 0;
                 boolean ok = true;
                 FileOutputStream fos = new FileOutputStream(dest);
@@ -74,8 +82,12 @@ class WallpaperZip {
                 } finally {
                     fos.close();
                 }
-                if (!ok || written == 0) dest.delete();
-                else out.add(dest);
+                if (!ok || written == 0) {
+                    dest.delete();
+                } else {
+                    raw.add(dest);
+                    names.add(name);
+                }
             }
         } finally {
             try {
@@ -83,7 +95,68 @@ class WallpaperZip {
             } catch (IOException ignored) {
             }
         }
+        return reorder(dir, raw, names);
+    }
+
+    /** 结构化的图片（…/wallpapers/1wallpapers.jpg）优先，并按序号排列；否则按解压顺序。 */
+    private static List<File> reorder(File dir, List<File> raw, List<String> names) {
+        boolean structured = false;
+        for (String n : names) {
+            if (isStructured(n)) {
+                structured = true;
+                break;
+            }
+        }
+
+        List<Integer> keep = new ArrayList<>();
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < raw.size(); i++) {
+            if (structured && !isStructured(names.get(i))) continue;
+            keep.add(i);
+            order.add(i);
+        }
+        if (structured) {
+            order.sort((a, b) -> Integer.compare(numberOf(names.get(a)), numberOf(names.get(b))));
+        }
+
+        List<File> out = new ArrayList<>();
+        int seq = 1;
+        for (int i : order) {
+            File src = raw.get(i);
+            File dest = new File(dir, String.format("w%03d", seq) + extOf(src.getName()));
+            if (!src.renameTo(dest)) dest = src;
+            out.add(dest);
+            seq++;
+        }
+        // 结构化包里多余的平铺图片一并删掉，避免出现在列表里
+        for (int i = 0; i < raw.size(); i++) {
+            if (!keep.contains(i) || !order.contains(i)) {
+                File f = raw.get(i);
+                if (f.exists()) f.delete();
+            }
+        }
         return out;
+    }
+
+    /** 只认 ChatSum-wallpapers/wallpapers/1wallpapers.jpg 这种带序号的结构。 */
+    private static boolean isStructured(String entry) {
+        String lower = entry.toLowerCase(java.util.Locale.ROOT).replace('\\', '/');
+        if (!lower.contains("/wallpapers/")) return false;
+        String base = lower.substring(lower.lastIndexOf('/') + 1);
+        return base.matches("^\\d+wallpapers?\\.(jpg|jpeg|png|webp)$");
+    }
+
+    private static int numberOf(String entry) {
+        String lower = entry.toLowerCase(java.util.Locale.ROOT);
+        String base = lower.substring(lower.lastIndexOf('/') + 1);
+        int i = 0;
+        while (i < base.length() && Character.isDigit(base.charAt(i))) i++;
+        if (i == 0) return 9999;
+        try {
+            return Integer.parseInt(base.substring(0, i));
+        } catch (Exception e) {
+            return 9999;
+        }
     }
 
     /** 把选中的一张复制成当前壁纸；文件名带时间戳，换图后主界面能检测到变化。 */

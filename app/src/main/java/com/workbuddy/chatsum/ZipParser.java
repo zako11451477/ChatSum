@@ -153,6 +153,104 @@ class ZipParser {
     /** 最近一次解析遇到的 json 文件数；用于区分「压缩包不对」和「格式不认识」。 */
     static int lastJsonCount;
 
+    /**
+     * 单个 txt / json 文件：不打包也能直接解析。
+     * txt 整份当作一个对话；json 先走已知结构，认不出再按通用形状拆分。
+     */
+    static ArrayList<Conv> parseFile(Context c, Uri uri, String name) throws Exception {
+        ArrayList<Conv> list = new ArrayList<>();
+        lastWarning = null;
+        lastJsonCount = 0;
+        pending.clear();
+
+        byte[] data = readAll(c, uri);
+        if (data == null || data.length == 0) return list;
+        lastJsonCount = 1;
+        String text = new String(data, "UTF-8");
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        String base = name == null || name.trim().isEmpty() ? "data.json" : name;
+
+        if (lower.endsWith(".txt") || lower.endsWith(".md")) {
+            String t = text.trim();
+            if (t.isEmpty()) return list;
+            Conv conv = new Conv();
+            conv.fileName = base;
+            conv.text = t;
+            conv.size = data.length;
+            conv.title = plainTitle(t);
+            list.add(conv);
+            return list;
+        }
+
+        String dialogue = extractDialogue(text, 4000, false);
+        if (dialogue != null && !dialogue.trim().isEmpty()) {
+            Conv conv = new Conv();
+            conv.fileName = base;
+            conv.text = text;
+            conv.size = data.length;
+            conv.title = extractTitle(text, base);
+            list.add(conv);
+            return list;
+        }
+
+        java.util.List<Generic.Piece> pieces = Generic.split(text, stripJsonSuffix(base));
+        for (Generic.Piece pc : pieces) {
+            Conv conv = new Conv();
+            conv.fileName = base;
+            conv.text = pc.json;
+            try {
+                conv.size = pc.json.getBytes("UTF-8").length;
+            } catch (Exception ignored) {
+                conv.size = pc.json.length();
+            }
+            conv.title = pc.title == null || pc.title.trim().isEmpty()
+                    ? plainTitle(pc.json) : pc.title;
+            list.add(conv);
+        }
+        if (list.isEmpty()) {
+            // 认不出结构也先留着，用户还能点「AI 分析」再看一眼
+            Pending pd = new Pending();
+            pd.fileName = base;
+            pd.json = text;
+            pd.size = data.length;
+            if (data.length <= MAX_PENDING_BYTES) pending.add(pd);
+        }
+        dedupeTitles(list);
+        return list;
+    }
+
+    private static byte[] readAll(Context c, Uri uri) throws Exception {
+        InputStream in = c.getContentResolver().openInputStream(uri);
+        if (in == null) return null;
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n, total = 0;
+        try {
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > MAX_FILE_BYTES) throw new Exception(L.t("文件超过 64 MB，无法解析"));
+                bos.write(buf, 0, n);
+            }
+        } finally {
+            in.close();
+        }
+        return bos.toByteArray();
+    }
+
+    /** txt 标题：第一行非空文本，去掉 markdown 井号，过长截断。 */
+    private static String plainTitle(String text) {
+        String[] lines = text.split("\\r?\\n");
+        for (String line : lines) {
+            String s = line.trim();
+            if (s.isEmpty()) continue;
+            s = s.replaceAll("^#+\\s*", "").trim();
+            if (s.isEmpty()) continue;
+            if (s.length() > 40) s = s.substring(0, 40) + "…";
+            return s;
+        }
+        return L.t("对话");
+    }
+
     private static String stripJsonSuffix(String name) {
         return name.replaceAll("(?i)\\.json$", "");
     }

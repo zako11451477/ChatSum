@@ -125,4 +125,27 @@ class Ui {
         t.setPadding(0, dp(c, 14), 0, dp(c, 6));
         return t;
     }
+
+    /**
+     * 横屏或平板上的内容宽度：限到 760dp 并居中，避免一行拉得太长；
+     * 手机竖屏保持满宽，不做任何改变。
+     */
+    static int contentWidth(Context c) {
+        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        int sw = dm.widthPixels;
+        boolean wide = c.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                || (dm.density > 0 && dm.widthPixels / dm.density >= 600);
+        return wide ? Math.min(sw, dp(c, 760)) : sw;
+    }
+
+    /** 横屏/平板把内容居中限宽；竖屏手机等于原样返回。 */
+    static View shell(Context c, View content, int bg, boolean hasWallpaper) {
+        if (contentWidth(c) >= c.getResources().getDisplayMetrics().widthPixels) return content;
+        FrameLayout frame = new FrameLayout(c);
+        frame.setBackgroundColor(hasWallpaper ? 0x00000000 : bg);
+        frame.addView(content, new FrameLayout.LayoutParams(
+                contentWidth(c), -1, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        return frame;
+    }
 }

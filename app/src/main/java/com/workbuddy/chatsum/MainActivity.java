@@ -55,8 +55,8 @@ public class MainActivity extends Activity {
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
     private volatile boolean summaryRunning;
     private BaseAdapter adapter;
-    private TextView uploadInfo, progressText, emptyHint, setupBanner;
-    private ProgressBar bar;
+    private TextView uploadInfo, progressText, emptyHint, setupBanner, stageText;
+    private ProgressBar bar, stageBar;
     private EditText fileName;
     private Button startBtn, aiBtn;
     private String appliedTheme;
@@ -131,11 +131,12 @@ public class MainActivity extends Activity {
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
         uploadCard.setForeground(getDrawable(tv.resourceId));
         uploadCard.setOnClickListener(v -> selectZip());
-        TextView upTitle = Ui.title(this, L.t("上传 ZIP 文件"), p.textPrimary);
+        TextView upTitle = Ui.title(this, L.t("上传对话文件"), p.textPrimary);
         upTitle.setTextSize(20);
         upTitle.setGravity(Gravity.CENTER);
         uploadCard.addView(upTitle);
-        TextView upSub = Ui.text(this, L.t("点击此处上传 DeepSeek 等平台导出的 zip 文件"), 13, p.textSecondary);
+        TextView upSub = Ui.text(this,
+                L.t("支持 zip / txt / json，点击选择文件"), 13, p.textSecondary);
         upSub.setGravity(Gravity.CENTER);
         upSub.setPadding(0, Ui.dp(this, 6), 0, 0);
         uploadCard.addView(upSub);
@@ -182,6 +183,15 @@ public class MainActivity extends Activity {
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setVisibility(View.GONE);
         footerView.addView(bar, Ui.margins(0, Ui.dp(this, 12), 0, 0));
+
+        // 阶段进度：分段 / 合并 / 性格 / 画像各走一条，显示 xx%（xx/50）
+        stageBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        stageBar.setVisibility(View.GONE);
+        footerView.addView(stageBar, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        stageText = Ui.text(this, "", 12, p.primary);
+        stageText.setVisibility(View.GONE);
+        footerView.addView(stageText, Ui.margins(0, Ui.dp(this, 6), 0, 0));
+
         progressText = Ui.text(this, "", 12, p.textSecondary);
         progressText.setVisibility(View.GONE);
         footerView.addView(progressText, Ui.margins(0, Ui.dp(this, 8), 0, 0));
@@ -208,7 +218,7 @@ public class MainActivity extends Activity {
         listView.setAdapter(adapter);
         root.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        setContentView(Ui.withWallpaper(this, root,
+        setContentView(Ui.withWallpaper(this, Ui.shell(this, root, p.bg, prefs.wallpaper != 0),
                 Theme.wallpaperDrawable(this, prefs), p.bg, p.night));
 
         if (!prefs.wizardDone) {
@@ -250,9 +260,11 @@ public class MainActivity extends Activity {
     private void selectZip() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("application/zip");
-        i.putExtra(Intent.EXTRA_MIME_TYPES,
-                new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip", "application/x-zip-compressed",
+                "application/json", "text/json", "text/x-json",
+                "text/plain", "application/octet-stream"});
         startActivityForResult(i, 1);
     }
 
@@ -272,17 +284,20 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == 1) {
             uploadInfo.setText(L.t("解析中…"));
-            final String zipName = displayName(uri);
+            final String fileNameShown = displayName(uri);
             new Thread(() -> {
                 try {
-                    final ArrayList<ZipParser.Conv> list = ZipParser.parse(this, uri);
+                    boolean archive = fileNameShown.toLowerCase().endsWith(".zip");
+                    final ArrayList<ZipParser.Conv> list = archive
+                            ? ZipParser.parse(this, uri)
+                            : ZipParser.parseFile(this, uri, fileNameShown);
                     runOnUiThread(() -> {
                         convs.clear();
                         convs.addAll(list);
                         results.clear();
                         adapter.notifyDataSetChanged();
                         emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
-                        uploadInfo.setText(zipName + L.t(" · 共 ") + list.size() + L.t(" 个对话"));
+                        uploadInfo.setText(fileNameShown + L.t(" · 共 ") + list.size() + L.t(" 个对话"));
                         if (ZipParser.lastWarning != null) toast(ZipParser.lastWarning);
                         if (list.isEmpty()) {
                             explainEmptyZip();
@@ -536,6 +551,8 @@ public class MainActivity extends Activity {
         bar.setVisibility(View.VISIBLE);
         bar.setMax(sel.size());
         bar.setProgress(0);
+        stageBar.setVisibility(View.GONE);
+        stageText.setVisibility(View.GONE);
         progressText.setVisibility(View.VISIBLE);
         progressText.setText(prefs.keepAlive
                 ? L.t("准备总结 · 后台保活已开启，建议保持 App 在前台")
@@ -592,6 +609,8 @@ public class MainActivity extends Activity {
         startBtn.setEnabled(true);
         aiBtn.setEnabled(true);
         bar.setVisibility(View.GONE);
+        stageBar.setVisibility(View.GONE);
+        stageText.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SummaryKeepAliveService.stop(this);
 
@@ -611,11 +630,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 阶段进度：一次只显示一个阶段，格式 xx%（xx/50）。 */
+    private void stage(String label, int done, int total) {
+        if (total <= 0) return;
+        final int d = Math.max(0, Math.min(done, total));
+        final int t = total;
+        runOnUiThread(() -> {
+            stageBar.setVisibility(View.VISIBLE);
+            stageText.setVisibility(View.VISIBLE);
+            stageBar.setMax(t);
+            stageBar.setProgress(d);
+            int pct = Math.round(d * 100f / t);
+            stageText.setText(label + "  " + pct + "%（" + d + "/" + t + "）");
+        });
+    }
+
     /** 单个对话：消息树选择 → 分段/合并总结 → 可选风格与用户信息迁移区块。 */
     private String summarizeOne(ZipParser.Conv c, int idx, int total) throws Exception {
         boolean forceSeg = c.size > 1024 * 1024; // >1MB 强制分段
         boolean useSeg = prefs.segmentEnabled || forceSeg;
-        int n = useSeg ? Math.max(1, Math.min(20, prefs.segments)) : 1;
+        int n = useSeg ? Math.max(1, Math.min(50, prefs.segments)) : 1;
 
         String dialogue = ZipParser.extractDialogue(c.text, useSeg ? 2000000 : 24000,
                 prefs.includeHistory);
@@ -627,10 +661,12 @@ public class MainActivity extends Activity {
         }
 
         if (n <= 1) {
+            stage(L.t("总结"), 0, 1);
             String payload = Summarizer.taggedRequest(L.t("对话总结"), "single", 0, 1,
                     Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
                     Summarizer.summaryTags(prefs));
             String base = Summarizer.chat(prefs, payload, retryListener);
+            stage(L.t("总结"), 1, 1);
             return appendMigrationSections(c, base, idx, total);
         }
 
@@ -647,16 +683,17 @@ public class MainActivity extends Activity {
         ArrayList<String> summaries = new ArrayList<>();
         for (int j = 0; j < parts.size(); j++) {
             String r = cached != null && j < cached.size() ? cached.get(j) : null;
+            final int segTotal = parts.size();
+            stage(L.t("分段总结"), j, segTotal);
             if (r == null || r.trim().isEmpty()) {
                 final int segIdx = j;
-                final int segTotal = parts.size();
                 runOnUiThread(() -> progressText.setText(
                         L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
                                 + L.t(" · 第 ") + (segIdx + 1) + "/" + segTotal + L.t(" 段")));
                 try {
                     String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment", j, parts.size(),
                             Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", parts.get(j),
-                            Summarizer.summaryTags(prefs));
+                            Summarizer.summaryTags(prefs, false));
                     r = Summarizer.chat(prefs, payload, retryListener);
                 } catch (Exception e) {
                     if (!summaries.isEmpty()) {
@@ -669,6 +706,7 @@ public class MainActivity extends Activity {
                 }
             }
             summaries.add(r);
+            stage(L.t("分段总结"), j + 1, segTotal);
             partialSegments.put(cacheKey, new ArrayList<>(summaries));
         }
 
@@ -683,6 +721,7 @@ public class MainActivity extends Activity {
         } else {
             runOnUiThread(() -> progressText.setText(
                     L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并大总结")));
+            stage(L.t("合并大总结"), 0, 1);
             StringBuilder body = new StringBuilder();
             for (int j = 0; j < summaries.size(); j++) {
                 body.append("<summary index=\"").append(j + 1).append("\">\n")
@@ -693,6 +732,7 @@ public class MainActivity extends Activity {
                         Summarizer.detailChars(prefs, prefs.totalChars), "segment_summaries", body.toString(),
                         Summarizer.mergeTags(prefs));
                 base = Summarizer.chat(prefs, payload, retryListener);
+                stage(L.t("合并大总结"), 1, 1);
             } catch (Exception e) {
                 throw new Exception(L.t("合并大总结失败：") + e.getMessage()
                         + L.t("。各段已完成并保留，网络恢复后再次开始将直接重试合并。"), e);
@@ -709,7 +749,8 @@ public class MainActivity extends Activity {
                 + "|" + prefs.perSegChars + "|" + prefs.mergeResults + "|" + prefs.totalChars
                 + "|" + prefs.effectivePrompt().hashCode()
                 + "|" + prefs.detailEnabled + "|" + (prefs.detailEnabled ? prefs.detail : -1)
-                + "|" + prefs.contentLoose;
+                + "|" + prefs.contentLoose
+                + "|" + prefs.coherence + "|" + prefs.styleMode;
     }
 
     /** 可选附加迁移信息；单项失败不影响已经完成的正文总结。 */
@@ -720,25 +761,32 @@ public class MainActivity extends Activity {
                 .append(L.t("以下附加区块来自原对话的最终生效分支，可作为新对话的背景与延续要求。"));
 
         if (prefs.extractStyle) {
+            final int mode = Math.max(0, Math.min(1, prefs.styleMode));
+            final String stageName = mode == 0 ? L.t("提取近期状态") : L.t("提取说话风格");
             runOnUiThread(() -> progressText.setText(
                     L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 提取 AI 说话风格")));
+            stage(stageName, 0, 1);
             try {
-                String sample = ZipParser.extractStyleSample(c.text, 16000);
+                int sampleLen = mode == 0 ? 6000 : 16000;
+                String sample = ZipParser.extractStyleSample(c.text, sampleLen);
                 if (sample == null || sample.trim().isEmpty()) {
                     String full = ZipParser.extractDialogue(c.text, 2000000, false);
-                    sample = full.length() > 16000 ? full.substring(full.length() - 16000) : full;
+                    sample = full.length() > sampleLen ? full.substring(full.length() - sampleLen) : full;
                 }
-                String system = "你是 AI 对话风格迁移助手。只依据最终分支末尾样本，提取 AI 的人设、称呼、"
-                        + "语气、口癖、情绪与动作描写习惯、回复长度和格式。不要复述具体剧情，不要推测样本外设定。\n"
-                        + "严格输出两个区块：【AI 说话风格】和【新对话模仿指令】。"
-                        + "模仿指令要要求新对话自然延续这些特征，而不是机械复述设定。";
-                String payload = Summarizer.taggedRequest(L.t("AI 说话风格提取"), "style", 0, 1,
-                        1200, "final_branch_tail", sample,
-                        "<source_policy>只分析最终分支末尾的 AI 回复，废弃版本不得作为风格依据。</source_policy>");
+                String system = Summarizer.styleSystem(mode);
+                String policy = mode == 0
+                        ? "<source_policy>只看最终分支最末尾的 AI 回复，用于判断最近的语气与情绪；不得当作长期人设。</source_policy>"
+                        : "<source_policy>综合最终分支的多个片段，只提炼反复出现的稳定特征，"
+                        + "忽略一次性情绪波动与临时状态。</source_policy>";
+                String payload = Summarizer.taggedRequest(
+                        mode == 0 ? L.t("AI 近期状态提取") : L.t("AI 说话风格提取"),
+                        "style", 0, 1, 1200, "final_branch_tail", sample, policy);
                 String style = Summarizer.chatWithSystem(prefs, system, payload, retryListener);
                 out.append("\n\n").append(style);
+                stage(stageName, 1, 1);
             } catch (Exception e) {
-                out.append("\n\n【AI 说话风格】\n提取失败：").append(e.getMessage());
+                out.append("\n\n").append(Summarizer.styleTitle(mode))
+                        .append("\n提取失败：").append(e.getMessage());
             }
         }
 
@@ -759,10 +807,12 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> progressText.setText(
                             L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
                                     + L.t(" · 提取迁移信息 ") + (part + 1) + "/" + count));
+                    stage(L.t("提取迁移信息"), part, count);
                     String payload = Summarizer.taggedRequest(L.t("迁移信息提取"), "profile", j, chunks.size(),
                             1200, "final_branch_dialogue", chunks.get(j),
                             "<source_policy>仅提取最终分支明确陈述的信息，不采用废弃版本，不做任何推断。</source_policy>");
                     infos.add(Summarizer.chatWithSystem(prefs, system, payload, retryListener));
+                    stage(L.t("提取迁移信息"), part + 1, count);
                 }
                 String profile;
                 if (infos.size() == 1) {
@@ -775,11 +825,13 @@ public class MainActivity extends Activity {
                     }
                     runOnUiThread(() -> progressText.setText(
                             L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并迁移信息")));
+                    stage(L.t("合并迁移信息"), 0, 1);
                     String payload = Summarizer.taggedRequest(L.t("迁移信息合并"), "profile_merge", 0, 1,
                             Math.min(4000, prefs.totalChars), "information_parts", all.toString(),
                             "<source_policy>去重并解决重复表述；不得新增、推测或把虚构内容改成现实事实。"
                                     + "用户明确陈述优先于 AI 推算；冲突信息标注时间和来源，不得强行统一。</source_policy>");
                     profile = Summarizer.chatWithSystem(prefs, system, payload, retryListener);
+                    stage(L.t("合并迁移信息"), 1, 1);
                 }
                 out.append("\n\n").append(profile);
             } catch (Exception e) {

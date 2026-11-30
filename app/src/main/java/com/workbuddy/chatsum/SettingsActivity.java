@@ -34,6 +34,7 @@ import android.widget.Toast;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
 
 /** 高级设置：API / Zip 解析 / 提示词 / 分段 / 字数 / 合并。 */
 public class SettingsActivity extends Activity {
@@ -58,6 +59,9 @@ public class SettingsActivity extends Activity {
     private Prefs prefs;
     private EditText baseEdit, keyEdit, modelEdit;
     private TextView balanceText, promptState, batteryState;
+    private TextView lenRecommend, profileSub;
+    private View profileRow;
+    private Spinner providerSpinner;
     private final boolean[] spinnerInit = {false};
     private final boolean[] looseGuard = {false};
 
@@ -182,6 +186,7 @@ public class SettingsActivity extends Activity {
 
         apiCard.addView(Ui.label(this, L.t("API 供应商"), p.textSecondary));
         Spinner spinner = new Spinner(this);
+        providerSpinner = spinner;
         String[] providers = new String[Prefs.PROVIDERS.length];
         for (int i = 0; i < providers.length; i++) providers[i] = L.t(Prefs.PROVIDERS[i]);
         ArrayAdapter<String> spa = new ArrayAdapter<>(this,
@@ -212,6 +217,12 @@ public class SettingsActivity extends Activity {
         modelsLp.setMargins(0, Ui.dp(this, 10), 0, 0);
         apiCard.addView(modelsBtn, modelsLp);
 
+        // 自定义供应商：可以存多个（小米 mimo、公司中转、备用 Key…），随时切换
+        profileRow = buildProfileRow();
+        profileRow.setVisibility(prefs.provider == Prefs.CUSTOM_INDEX ? View.VISIBLE : View.GONE);
+        apiCard.addView(divider());
+        apiCard.addView(profileRow);
+
         LinearLayout balanceRow = Ui.row(this);
         balanceRow.setPadding(0, Ui.dp(this, 16), 0, 0);
         Button balanceBtn = Ui.button(this, L.t("查询余额"), p.opBg, p.opText, p.ripple);
@@ -241,14 +252,28 @@ public class SettingsActivity extends Activity {
                     return;
                 }
                 prefs.provider = position;
-                if (position < Prefs.BASES.length - 1) {
+                balanceText.setText("");
+                boolean custom = position == Prefs.CUSTOM_INDEX;
+                profileRow.setVisibility(custom ? View.VISIBLE : View.GONE);
+                if (!custom) {
                     baseEdit.setText(Prefs.BASES[position]);
                     modelEdit.setText(Prefs.MODELS[position]);
+                    return;
+                }
+                // 自定义：恢复上次用的那一套；一条都没有就留空，等用户点「新建」
+                Prefs.Profile pf = prefs.profile(prefs.profileName);
+                if (pf == null && !prefs.profiles().isEmpty()) pf = prefs.profiles().get(0);
+                if (pf != null) {
+                    prefs.profileName = pf.name;
+                    baseEdit.setText(pf.base);
+                    keyEdit.setText(pf.key);
+                    modelEdit.setText(pf.model);
                 } else {
                     baseEdit.setText("");
+                    keyEdit.setText("");
                     modelEdit.setText("");
                 }
-                balanceText.setText("");
+                refreshProfileSub();
             }
 
             @Override
@@ -324,10 +349,55 @@ public class SettingsActivity extends Activity {
         Switch styleSwitch = makeSwitch(L.t("模仿 AI 说话风格"), prefs.extractStyle);
         styleSwitch.setOnCheckedChangeListener((b, checked) -> prefs.extractStyle = checked);
         styleCard.addView(styleSwitch, Ui.margins(0, Ui.dp(this, 6), 0, 0));
-        TextView styleHint = Ui.text(this,
-                L.t("分析最终分支最后几条 AI 回复，提取人设、称呼、语气、口癖、动作描写和回复格式。"),
-                12, p.textSecondary);
+
+        // 近期 / 通常：同一份总结，两种口径
+        final String[] modeDescs = {
+                L.t("只看最后几条回复：适合「她刚被惹生气」这种临时状态，搬到新对话能接上当下的情绪。"),
+                L.t("综合整段对话：提炼长期稳定的说话方式，忽略一次性的情绪波动和剧情里的临时状态。")
+        };
+        final TextView styleHint = Ui.text(this, "", 12, p.textSecondary);
+        styleHint.setLineSpacing(0, 1.35f);
+
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        final TextView[] modePills = new TextView[2];
+        final String[] modeNames = {L.t("近期"), L.t("通常")};
+        for (int i = 0; i < 2; i++) {
+            TextView pill = Ui.text(this, modeNames[i], 14, p.funcText);
+            pill.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            modePills[i] = pill;
+            modeRow.addView(pill, lp);
+        }
+        final Runnable refreshStyleMode = () -> {
+            int cur = Math.max(0, Math.min(1, prefs.styleMode));
+            for (int i = 0; i < 2; i++) {
+                boolean sel = cur == i;
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(Ui.dp(this, 100));
+                gd.setColor(sel ? p.primary : p.funcBg);
+                modePills[i].setBackground(gd);
+                modePills[i].setTextColor(sel ? p.onPrimary : p.funcText);
+                modePills[i].setTypeface(Typeface.create(
+                        sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            }
+            styleHint.setText(modeDescs[cur]);
+        };
+        for (int i = 0; i < 2; i++) {
+            final int mode = i;
+            modePills[i].setOnClickListener(v -> {
+                if (prefs.styleMode == mode) return;
+                prefs.styleMode = mode;
+                prefs.save(this);
+                refreshStyleMode.run();
+            });
+        }
+        styleCard.addView(modeRow);
+        styleHint.setPadding(0, Ui.dp(this, 8), 0, 0);
         styleCard.addView(styleHint);
+        refreshStyleMode.run();
         Switch profileSwitch = makeSwitch(L.t("总结提到过的信息"), prefs.includeProfile);
         profileSwitch.setOnCheckedChangeListener((b, checked) -> prefs.includeProfile = checked);
         styleCard.addView(profileSwitch, Ui.margins(0, Ui.dp(this, 4), 0, 0));
@@ -338,6 +408,25 @@ public class SettingsActivity extends Activity {
         profileHint.setPadding(0, 0, 0, Ui.dp(this, 4));
         styleCard.addView(profileHint);
         content.addView(styleCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
+        // ================= 对话连贯性 =================
+        LinearLayout contCard = Ui.card(this, p.digitBg);
+        contCard.addView(Ui.title(this, L.t("对话连贯性"), p.textPrimary));
+        Switch contSwitch = makeSwitch(L.t("在总结末尾写出「接着聊」的落点"), prefs.coherence);
+        contCard.addView(contSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+        TextView contDesc = Ui.text(this,
+                L.t("聊到一半上下文满了，最怕新对话接不上。开启后，总结最后会单独写一段："
+                        + "此刻双方在做什么、话题停在哪一步、已经定下或排除了什么、下一步可以接什么。\n"
+                        + "把它粘到新对话开头，对方不用你重讲一遍，能直接接着说。"),
+                12, p.textSecondary);
+        contDesc.setPadding(0, Ui.dp(this, 6), 0, 0);
+        contDesc.setLineSpacing(0, 1.35f);
+        contCard.addView(contDesc);
+        contSwitch.setOnCheckedChangeListener((b, checked) -> {
+            prefs.coherence = checked;
+            prefs.save(this);
+        });
+        content.addView(contCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         // ================= 运行与稳定性 =================
         LinearLayout runCard = Ui.card(this, p.digitBg);
@@ -514,18 +603,20 @@ public class SettingsActivity extends Activity {
         segText.setPadding(0, Ui.dp(this, 12), 0, 0);
         segCard.addView(segText);
         SeekBar segSeek = new SeekBar(this);
-        segSeek.setMax(19); // 1~20 段
-        segSeek.setProgress(Math.min(20, Math.max(1, prefs.segments)) - 1);
+        segSeek.setMax(49); // 1~50 段
+        segSeek.setProgress(Math.min(50, Math.max(1, prefs.segments)) - 1);
         segSeek.setEnabled(prefs.segmentEnabled);
         segText.setText(L.t("总结段数：") + (segSeek.getProgress() + 1) + L.t(" 段"));
         segSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.segments = v + 1;
             segText.setText(L.t("总结段数：") + prefs.segments + L.t(" 段"));
+            refreshLenHint();
         }));
         segCard.addView(segSeek, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         segSwitch.setOnCheckedChangeListener((b, checked) -> {
             prefs.segmentEnabled = checked;
             segSeek.setEnabled(checked);
+            refreshLenHint();
         });
         content.addView(segCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
@@ -543,6 +634,7 @@ public class SettingsActivity extends Activity {
         perSegSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.perSegChars = (v + 1) * 100;
             perSegText.setText(L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
+            refreshLenHint();
         }));
         lenCard.addView(perSegSeek, Ui.margins(0, Ui.dp(this, 4), 0, 0));
 
@@ -562,6 +654,13 @@ public class SettingsActivity extends Activity {
                 12, p.textSecondary);
         lenNote.setPadding(0, Ui.dp(this, 8), 0, 0);
         lenCard.addView(lenNote);
+
+        lenRecommend = Ui.text(this, "", 12, p.primary);
+        lenRecommend.setPadding(0, Ui.dp(this, 6), 0, 0);
+        lenRecommend.setLineSpacing(0, 1.35f);
+        lenCard.addView(lenRecommend);
+        refreshLenHint();
+
         content.addView(lenCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         // ================= 分段合并设置 =================
@@ -607,7 +706,7 @@ public class SettingsActivity extends Activity {
         content.addView(aboutCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 24)));
 
         updatePromptState();
-        setContentView(Ui.withWallpaper(this, root,
+        setContentView(Ui.withWallpaper(this, Ui.shell(this, root, p.bg, prefs.wallpaper != 0),
                 Theme.wallpaperDrawable(this, prefs), p.bg, p.night));
     }
 
@@ -636,6 +735,201 @@ public class SettingsActivity extends Activity {
     /** 完整声明：开启前确认与「查看声明」共用同一段文字。 */
     private void showLooseStatement() {
         Dlg.alert(this, L.t("内容宽松模式说明"), L.t(LOOSE_NOTICE));
+    }
+
+    // ================= 自定义供应商 =================
+
+    private View buildProfileRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int ph = Ui.dp(this, 14), pv = Ui.dp(this, 12);
+        row.setPadding(ph, pv, ph, pv);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(this, L.t("自定义供应商"), 15, p.textPrimary);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        texts.addView(t);
+        profileSub = Ui.text(this, profileSummary(), 12, p.textSecondary);
+        profileSub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        texts.addView(profileSub);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        row.addView(Ui.text(this, "›", 22, p.textSecondary));
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(Ui.dp(this, 14));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(p.ripple), null, mask));
+        row.setClickable(true);
+        row.setOnClickListener(v -> showProfileManager());
+        return row;
+    }
+
+    private String profileSummary() {
+        ArrayList<Prefs.Profile> list = prefs.profiles();
+        if (list.isEmpty()) return L.t("还没有保存，点这里新建（例如「小米 mimo」）");
+        String cur = prefs.profileName == null ? "" : prefs.profileName;
+        if (cur.isEmpty()) cur = list.get(0).name;
+        return L.f("当前：%s · 共 %d 个", cur, list.size());
+    }
+
+    private void refreshProfileSub() {
+        if (profileSub != null) profileSub.setText(profileSummary());
+    }
+
+    private void showProfileManager() {
+        final ArrayList<Prefs.Profile> list = prefs.profiles();
+        String[] items = new String[list.size() + 1];
+        items[0] = L.t("＋ 新建供应商");
+        for (int i = 0; i < list.size(); i++) items[i + 1] = list.get(i).name;
+        Dlg.pick(this, L.t("自定义供应商"),
+                L.f("已保存 %d 个，选中即可切换", list.size()), items, -1, which -> {
+                    if (which == 0) {
+                        editProfile(null);
+                        return;
+                    }
+                    final Prefs.Profile pf = list.get(which - 1);
+                    Dlg.pick(this, pf.name, pf.base + "\n" + pf.model,
+                            new String[]{L.t("使用这个供应商"), L.t("重命名 / 修改"), L.t("删除")},
+                            -1, act -> {
+                                if (act == 0) applyProfile(pf);
+                                else if (act == 1) editProfile(pf);
+                                else confirmDeleteProfile(pf);
+                            });
+                });
+    }
+
+    private void editProfile(Prefs.Profile existing) {
+        final boolean isNew = existing == null;
+        LinearLayout box = Dlg.shell(this, p);
+        box.addView(Dlg.heading(this, p,
+                isNew ? L.t("新建自定义供应商") : L.t("编辑自定义供应商"),
+                L.t("名称只用于你自己识别，例如「小米 mimo」「公司中转」。")));
+
+        final EditText nameE = Ui.input(this, L.t("名称（例如 小米 mimo）"), p.bg, p.textPrimary, p.textSecondary);
+        final EditText baseE = Ui.input(this, "https://…/v1", p.bg, p.textPrimary, p.textSecondary);
+        final EditText keyE = Ui.input(this, "sk-…", p.bg, p.textPrimary, p.textSecondary);
+        keyE.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText modelE = Ui.input(this, L.t("模型名称"), p.bg, p.textPrimary, p.textSecondary);
+        if (!isNew) {
+            nameE.setText(existing.name);
+            baseE.setText(existing.base);
+            keyE.setText(existing.key);
+            modelE.setText(existing.model);
+        }
+        EditText[] fields = {nameE, baseE, keyE, modelE};
+        for (EditText e : fields) {
+            box.addView(e, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        }
+
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        LinearLayout bar = Dlg.buttonBar(this, p);
+        bar.addView(Dlg.flatButton(this, p, L.t("取消"), p.textSecondary, false, d::dismiss));
+        bar.addView(Dlg.flatButton(this, p, L.t("保存"), p.primary, true, () -> {
+            String name = nameE.getText().toString().trim();
+            String base = baseE.getText().toString().trim();
+            String key = keyE.getText().toString().trim();
+            String model = modelE.getText().toString().trim();
+            if (name.isEmpty()) {
+                toast(L.t("名称不能为空"));
+                return;
+            }
+            if (base.isEmpty()) {
+                toast(L.t("Base URL 不能为空"));
+                return;
+            }
+            saveProfile(existing, name, base, key, model);
+            d.dismiss();
+        }));
+        box.addView(bar);
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(box);
+        d.setContentView(sv, new android.view.ViewGroup.LayoutParams(-1, -2));
+        Dlg.showSized(this, d);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    private void saveProfile(Prefs.Profile existing, String name, String base,
+                             String key, String model) {
+        ArrayList<Prefs.Profile> list = prefs.profiles();
+        String oldName = existing == null ? null : existing.name;
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).name.equals(oldName) || list.get(i).name.equals(name)) {
+                list.set(i, new Prefs.Profile(name, base, key, model));
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) list.add(new Prefs.Profile(name, base, key, model));
+        prefs.setProfiles(list);
+        applyProfile(new Prefs.Profile(name, base, key, model));
+        toast(L.t("已保存：") + name);
+    }
+
+    private void applyProfile(Prefs.Profile pf) {
+        prefs.provider = Prefs.CUSTOM_INDEX;
+        prefs.profileName = pf.name;
+        prefs.base = pf.base;
+        prefs.key = pf.key;
+        prefs.model = pf.model;
+        prefs.save(this);
+
+        if (baseEdit != null) baseEdit.setText(pf.base);
+        if (keyEdit != null) keyEdit.setText(pf.key);
+        if (modelEdit != null) modelEdit.setText(pf.model);
+        if (providerSpinner != null && providerSpinner.getSelectedItemPosition() != Prefs.CUSTOM_INDEX) {
+            spinnerInit[0] = false;
+            providerSpinner.setSelection(Prefs.CUSTOM_INDEX);
+        }
+        if (profileRow != null) profileRow.setVisibility(View.VISIBLE);
+        if (balanceText != null) balanceText.setText("");
+        refreshProfileSub();
+    }
+
+    private void confirmDeleteProfile(final Prefs.Profile pf) {
+        Dlg.danger(this, L.t("删除这个供应商？"),
+                L.f("「%s」的名称、地址和 Key 会从本机删除，不影响服务商那边的账号。", pf.name),
+                L.t("删除"), () -> {
+                    ArrayList<Prefs.Profile> list = prefs.profiles();
+                    for (int i = 0; i < list.size(); i++) {
+                        if (list.get(i).name.equals(pf.name)) {
+                            list.remove(i);
+                            break;
+                        }
+                    }
+                    prefs.setProfiles(list);
+                    if (pf.name.equals(prefs.profileName)) {
+                        prefs.profileName = list.isEmpty() ? "" : list.get(0).name;
+                        prefs.base = list.isEmpty() ? "" : list.get(0).base;
+                        prefs.key = list.isEmpty() ? "" : list.get(0).key;
+                        prefs.model = list.isEmpty() ? "" : list.get(0).model;
+                    }
+                    prefs.save(this);
+                    if (baseEdit != null) baseEdit.setText(prefs.base);
+                    if (keyEdit != null) keyEdit.setText(prefs.key);
+                    if (modelEdit != null) modelEdit.setText(prefs.model);
+                    refreshProfileSub();
+                    toast(L.t("已删除"));
+                });
+    }
+
+    /** 字数推荐：段数 × 每段字数 × 1.75，只作参考。 */
+    private void refreshLenHint() {
+        if (lenRecommend == null) return;
+        int seg = prefs.segmentEnabled ? Math.max(1, Math.min(50, prefs.segments)) : 1;
+        long rec = Math.round(seg * (double) prefs.perSegChars * 1.75);
+        lenRecommend.setText(L.f("推荐总字数约 %d 字（%d 段 × %d 字 × 1.75），仅作参考，不是必须。",
+                rec, seg, prefs.perSegChars));
     }
 
     private View divider() {        View v = new View(this);
@@ -864,10 +1158,33 @@ public class SettingsActivity extends Activity {
             prefs.wallpaper = 1;
             prefs.save(this);
             toast(L.t("已应用壁纸"));
-            recreate();
+            if (isLandscapeImage(dest) && isPortraitScreen()) {
+                Dlg.alert(this, L.t("这是一张横向壁纸"),
+                        L.t("当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n"
+                                + "推荐换一张竖图，或者横屏使用本应用。"),
+                        this::recreate);
+            } else {
+                recreate();
+            }
         } catch (Exception e) {
             toast(L.t("应用失败：") + e.getMessage());
         }
+    }
+
+    private boolean isLandscapeImage(java.io.File f) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            return o.outWidth > 0 && o.outHeight > 0 && o.outWidth > o.outHeight;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isPortraitScreen() {
+        return getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_PORTRAIT;
     }
 
     /** 解除导入：删掉壁纸包解出来的所有图片，并关闭当前壁纸。 */
@@ -1424,7 +1741,14 @@ public class SettingsActivity extends Activity {
             prefs.wallpaper = 1;
             prefs.save(this);
             toast(L.t("已应用自定义壁纸"));
-            recreate();
+            if (probe.outWidth > probe.outHeight && isPortraitScreen()) {
+                Dlg.alert(this, L.t("这是一张横向壁纸"),
+                        L.t("当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n"
+                                + "推荐换一张竖图，或者横屏使用本应用。"),
+                        this::recreate);
+            } else {
+                recreate();
+            }
         } catch (Exception e) {
             toast(L.t("设置失败：") + e.getMessage());
         } finally {
