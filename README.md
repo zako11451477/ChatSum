@@ -14,6 +14,8 @@
 
 不是聊天记录归档工具，是给聊不下去的长对话续命用的。
 
+*When a chat hits its context limit and locks you out, JieHua turns the exported log into a summary you can paste into a new conversation. Native Android, pure Java, no account, no telemetry.*
+
 [下载 APK](https://github.com/zako11451477/JieHua/releases/latest) · [完整教程](docs/使用教程.md) · [视频教程](#视频教程) · [使用说明](#快速上手) · [构建源码](#从源码构建) · [问题反馈](https://github.com/zako11451477/JieHua/issues)
 
 [![Release](https://img.shields.io/github/v/release/zako11451477/JieHua?display_name=tag)](https://github.com/zako11451477/JieHua/releases/latest)
