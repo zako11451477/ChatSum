@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -396,7 +396,7 @@ class Summarizer {
             conn.setUseCaches(false);
             conn.setRequestProperty("Authorization", "Bearer " + key);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "ChatSum/Android");
+            conn.setRequestProperty("User-Agent", "JieHua/Android");
             // 网络切换后不复用可能已经失效的 keep-alive 连接。
             conn.setRequestProperty("Connection", "close");
             if (body != null) {

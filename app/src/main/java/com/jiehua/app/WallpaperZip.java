@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import android.content.Context;
 import android.net.Uri;
@@ -31,8 +31,8 @@ class WallpaperZip {
      * 解压 ZIP 中的图片，返回文件列表（可能为空）。异常交给调用方提示。
      *
      * 推荐结构（也兼容平铺的旧包）：
-     * ChatSum-wallpapers-xxx.zip
-     *   └─ ChatSum-wallpapers/wallpapers/1wallpapers.jpg, 2wallpapers.jpg …
+     * JieHua-wallpapers-xxx.zip
+     *   └─ JieHua-wallpapers/wallpapers/1wallpapers.jpg, 2wallpapers.jpg …
      * 结构内的图片按文件名前的数字排序，方便一次导入多张后按预期顺序切换。
      */
     static List<File> importZip(Context c, Uri uri) throws IOException {

@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import android.content.Context;
 import android.content.res.ColorStateList;

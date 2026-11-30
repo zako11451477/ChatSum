@@ -6,22 +6,27 @@
 
 <div align="center">
 
-# ChatSum
+# 接话 · JieHua
 
 **聊到上限，DeepSeek 会直接锁住这个对话，只让你开新的。**
 
-它不让你再发消息，也就没法在原对话里让它帮你总结。ChatSum 趁还能导出，把这段对话压成一份能贴进新对话开头的 TXT。
+它不让你再发消息，也就没法在原对话里让它帮你总结。接话趁还能导出，把这段对话压成一份能贴进新对话开头的 TXT。
 
 不是聊天记录归档工具，是给聊不下去的长对话续命用的。
 
-[下载 APK](https://github.com/zako11451477/ChatSum/releases/latest) · [完整教程](docs/使用教程.md) · [视频教程](#视频教程) · [使用说明](#快速上手) · [构建源码](#从源码构建) · [问题反馈](https://github.com/zako11451477/ChatSum/issues)
+[下载 APK](https://github.com/zako11451477/JieHua/releases/latest) · [完整教程](docs/使用教程.md) · [视频教程](#视频教程) · [使用说明](#快速上手) · [构建源码](#从源码构建) · [问题反馈](https://github.com/zako11451477/JieHua/issues)
 
-[![Release](https://img.shields.io/github/v/release/zako11451477/ChatSum?display_name=tag)](https://github.com/zako11451477/ChatSum/releases/latest)
-[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/zako11451477/ChatSum/releases/latest)
-[![License](https://img.shields.io/github/license/zako11451477/ChatSum)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/zako11451477/JieHua?display_name=tag)](https://github.com/zako11451477/JieHua/releases/latest)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/zako11451477/JieHua/releases/latest)
+[![License](https://img.shields.io/github/license/zako11451477/JieHua)](LICENSE)
 [![Built with WorkBuddy](https://img.shields.io/badge/Built%20with-WorkBuddy-6247E8)](https://www.workbuddy.cn)
 
 </div>
+
+> [!NOTE]
+> **v2.0 起更名为「接话（JieHua）」**，包名由 `com.workbuddy.chatsum` 改为 `com.jiehua.app`。
+> 包名变了就是换了一个应用：旧版**不会**自动升级，两个版本会并存，需要卸载旧版再装新版；API Key、自定义供应商、壁纸与设置要重新配置，已导出的 TXT 不受影响。
+> 仓库地址同步改为 `zako11451477/JieHua`，旧链接会自动跳转。
 
 ## 为什么做这个
 
@@ -37,13 +42,13 @@ DeepSeek 的单个对话是有长度上限的（官方没公布具体数字，�
 
 **卡点就在这里：对话被锁死了，内容还在，但你既不能继续问，也不能让它自己收尾。**
 
-ChatSum 做的就是从这个缝里把人捞出来：数据导出还能用，把整个账号的记录导成 ZIP，在手机上挑出要续的那一段，用你自己的模型接口压成一份短文本，粘到新对话开头，接着说。
+接话做的就是从这个缝里把人捞出来：数据导出还能用，把整个账号的记录导成 ZIP，在手机上挑出要续的那一段，用你自己的模型接口压成一份短文本，粘到新对话开头，接着说。
 
 顺带一提，正因为导出是全量打包（几十上百个对话混在一个 ZIP 里），才需要一个能在手机上把对话拆开、勾选、只总结某一段的工具——这也是它必须做成 App 而不是一句提示词的原因。
 
 ## 它怎么工作
 
-导出的 ZIP 里是一整棵消息树，带着修改分支和思维链，直接翻读不下去，更没法塞进新对话。ChatSum 在手机本地把它拆开，只把你勾选的那段发给你配置的模型服务，压成一份短到能贴进新对话开头的 TXT。整个解析过程不上传，只有你点「开始总结」时才把选中的内容发出去。
+导出的 ZIP 里是一整棵消息树，带着修改分支和思维链，直接翻读不下去，更没法塞进新对话。接话在手机本地把它拆开，只把你勾选的那段发给你配置的模型服务，压成一份短到能贴进新对话开头的 TXT。整个解析过程不上传，只有你点「开始总结」时才把选中的内容发出去。
 
 - **解析在本地**：ZIP/TXT/JSON 全部在设备上拆开，列表、勾选、分支回溯都不联网。
 - **分段再合并**：几万字的长对话按段总结，最后合并成一份总字数受控的总结，避免一次塞不下就放弃。
@@ -114,7 +119,7 @@ ChatSum 做的就是从这个缝里把人捞出来：数据导出还能用，把
 | 性格口径 | 拆成「近期」「通常」，分别描述当下情绪与长期性格 |
 | 字数推荐公式 | 段数 × 每段字数 × 1.75，填字数时直接显示推荐值 |
 | 上传格式 | 从只收 ZIP 扩到 ZIP / TXT / JSON |
-| 壁纸包规范 | 固定为 `ChatSum-wallpapers-<版本>.zip` → `ChatSum-wallpapers/wallpapers/Nwallpapers.xxx`，按数字排序 |
+| 壁纸包规范 | 固定为 `JieHua-wallpapers-<版本>.zip` → `JieHua-wallpapers/wallpapers/Nwallpapers.xxx`，按数字排序 |
 | 大屏适配 | 平板与横屏限宽居中；竖屏用横图时给出提示 |
 | 宽松模式弹窗 | 开关先亮起再询问，底部「取消 / 确认」两个按钮，取消回弹 |
 
@@ -173,13 +178,13 @@ ChatSum 做的就是从这个缝里把人捞出来：数据导出还能用，把
 | 方式 | 说明 |
 | --- | --- |
 | 自定义 | 从相册选一张，复制到应用私有目录 |
-| 壁纸包 | 下载 `ChatSum-wallpapers-1.0.zip`，在「设置 → 外观 → 导入壁纸包」里导入，可一次装多张并随时切换 |
+| 壁纸包 | 下载 `JieHua-wallpapers-1.0.zip`，在「设置 → 外观 → 导入壁纸包」里导入，可一次装多张并随时切换 |
 
 壁纸包的目录结构：
 
 ```
-ChatSum-wallpapers-1.0.zip
-└─ ChatSum-wallpapers/
+JieHua-wallpapers-1.0.zip
+└─ JieHua-wallpapers/
    ├─ 说明.txt
    └─ wallpapers/
       ├─ 1wallpapers.jpg
@@ -188,13 +193,13 @@ ChatSum-wallpapers-1.0.zip
 
 文件名前的数字决定列表顺序。自己打包时保持这个结构即可；直接把图片平铺在 ZIP 根目录的旧包也仍然能导入（按解压顺序排列）。
 
-> **关于官方壁纸包**：Releases 里的 `ChatSum-wallpapers-1.0.zip` 含两张**成人向（NSFW）插画**，不适合未成年人，也不适合在公共场合、办公环境或他人可见的屏幕上使用。
+> **关于官方壁纸包**：Releases 里的 `JieHua-wallpapers-1.0.zip` 含两张**成人向（NSFW）插画**，不适合未成年人，也不适合在公共场合、办公环境或他人可见的屏幕上使用。
 >
 > 它**不是必装项**，不下载、不导入就不会出现在你的设备上。下载即表示你已年满 18 周岁，且所在地法律允许你查看此类内容；之后如何使用由你自己负责。
 
 应用内的处理方式：
 
-- 导入的图片只存在应用私有目录（`/data/data/com.workbuddy.chatsum/files/wall/`），不联网、不上传。
+- 导入的图片只存在应用私有目录（`/data/data/com.jiehua.app/files/wall/`），不联网、不上传。
 - 导入后可以预览缩略图再决定用哪张——内容是你自己放进去的，应用只负责显示。
 - 状态行右侧的「关闭壁纸」可以一步回到纯色背景，并删除当前壁纸副本。
 - 「解除壁纸包导入」会删掉已导入的全部图片并恢复纯色，ZIP 文件本身不受影响。
@@ -203,10 +208,10 @@ ChatSum-wallpapers-1.0.zip
 
 ## 下载与安装
 
-1. 打开 [Releases](https://github.com/zako11451477/ChatSum/releases/latest)。
-2. 下载最新版本的 `ChatSum-vX.Y.apk`。
+1. 打开 [Releases](https://github.com/zako11451477/JieHua/releases/latest)。
+2. 下载最新版本的 `JieHua-vX.Y.apk`。
 3. 在 Android 设备上允许安装未知来源应用，然后安装 APK。
-4. 可选：需要壁纸的话，再下载同一页的 `ChatSum-wallpapers-1.0.zip`（含成人向内容，见上方说明），导入方式见教程。
+4. 可选：需要壁纸的话，再下载同一页的 `JieHua-wallpapers-1.0.zip`（含成人向内容，见上方说明），导入方式见教程。
 
 **系统要求：** Android 7.0（API 24）及以上，目标平台为 Android 16（API 36）。
 
@@ -214,7 +219,7 @@ ChatSum-wallpapers-1.0.zip
 
 ## 视频教程
 
-视频不随源码或 APK 分发，托管在 Releases 中：[`tutorial_720p30_786k.mp4`](https://github.com/zako11451477/ChatSum/releases/latest)。
+视频不随源码或 APK 分发，托管在 Releases 中：[`tutorial_720p30_786k.mp4`](https://github.com/zako11451477/JieHua/releases/latest)。
 
 > 视频未经剪辑、一镜到底，中途有较多闲聊与口误，仅作娱乐性参考。实际操作请以 App 内界面和本文档为准。
 
@@ -259,7 +264,7 @@ DeepSeek 网页版 → 头像 → 设置 → 数据管理 → 导出数据 → �
 - 应用不包含账号体系、广告或统计服务，也不需要存储权限；文件读写通过 Android 系统文件选择器完成。
 - 总结 TXT 可能包含个人信息，请妥善保存，不要直接公开分享。
 
-ChatSum 不是 DeepSeek 官方产品。DeepSeek、OpenAI、Kimi 等名称与商标归各自权利人所有。
+接话（JieHua）不是 DeepSeek 官方产品。DeepSeek、OpenAI、Kimi 等名称与商标归各自权利人所有。
 
 ## 从源码构建
 
@@ -274,8 +279,8 @@ ChatSum 不是 DeepSeek 官方产品。DeepSeek、OpenAI、Kimi 等名称与商�
 ### 构建 Debug APK
 
 ```bash
-git clone https://github.com/zako11451477/ChatSum.git
-cd ChatSum
+git clone https://github.com/zako11451477/JieHua.git
+cd JieHua
 ANDROID_HOME=/path/to/android-sdk ./gradlew assembleDebug
 ```
 
@@ -294,7 +299,7 @@ app/build/outputs/apk/debug/app-debug.apk
 ## 项目结构
 
 ```text
-app/src/main/java/com/workbuddy/chatsum/
+app/src/main/java/com/jiehua/app/
 ├── MainActivity.java      # 主界面、上传分派、分段总结流程与 TXT 导出
 ├── SetupWizardActivity.java  # 首次启动三步向导
 ├── SettingsActivity.java  # API、自定义供应商、语言、外观、字数与提示词
@@ -323,7 +328,7 @@ app/src/main/assets/i18n/  # en / ja / ru / zh-TW 四份词表（简体中文即
 
 ## 参与贡献
 
-欢迎通过 [Issues](https://github.com/zako11451477/ChatSum/issues) 提交问题、格式样例和功能建议，也欢迎发起 Pull Request。提交涉及个人对话的样例前，请先脱敏。
+欢迎通过 [Issues](https://github.com/zako11451477/JieHua/issues) 提交问题、格式样例和功能建议，也欢迎发起 Pull Request。提交涉及个人对话的样例前，请先脱敏。
 
 ## 开发说明
 

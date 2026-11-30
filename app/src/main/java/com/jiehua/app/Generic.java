@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

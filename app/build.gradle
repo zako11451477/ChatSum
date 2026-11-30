@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace 'com.workbuddy.chatsum'
+    namespace 'com.jiehua.app'
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.workbuddy.chatsum'
+        applicationId 'com.jiehua.app'
         minSdk 24
         targetSdk 36
-        versionCode 16
-        versionName '1.15'
+        versionCode 17
+        versionName '2.0'
     }
 }
 // 零第三方依赖：原生组件 + 系统内置 org.json / java.util.zip / HttpURLConnection

@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import android.Manifest;
 import android.app.Activity;
@@ -685,7 +685,7 @@ public class SettingsActivity extends Activity {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        TextView aboutName = Ui.text(this, L.t("对话总结 ChatSum · v") + ver, 12, p.textSecondary);
+        TextView aboutName = Ui.text(this, L.t("接话 JieHua · v") + ver, 12, p.textSecondary);
         aboutName.setPadding(0, Ui.dp(this, 6), 0, 0);
         aboutCard.addView(aboutName);
         TextView aboutDesc = Ui.text(this,
@@ -698,11 +698,11 @@ public class SettingsActivity extends Activity {
         aboutCard.addView(linkRow(L.t("我的 GitHub 主页"), "github.com/zako11451477",
                 "https://github.com/zako11451477"));
         aboutCard.addView(divider());
-        aboutCard.addView(linkRow(L.t("项目主页"), "github.com/zako11451477/ChatSum",
-                "https://github.com/zako11451477/ChatSum"));
+        aboutCard.addView(linkRow(L.t("项目主页"), "github.com/zako11451477/JieHua",
+                "https://github.com/zako11451477/JieHua"));
         aboutCard.addView(divider());
         aboutCard.addView(linkRow(L.t("下载最新版本"), L.t("releases 页面，含 APK 与教程视频"),
-                "https://github.com/zako11451477/ChatSum/releases/latest"));
+                "https://github.com/zako11451477/JieHua/releases/latest"));
         content.addView(aboutCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 24)));
 
         updatePromptState();
@@ -1395,17 +1395,17 @@ public class SettingsActivity extends Activity {
 
         TextView paths = Ui.text(this,
                 L.t("OPPO / 一加 / realme\n")
-                        + L.t("设置 → 电池 → 应用耗电管理 → 对话总结 → 完全允许后台行为\n\n")
+                        + L.t("设置 → 电池 → 应用耗电管理 → 接话 → 完全允许后台行为\n\n")
                         + L.t("小米 / 红米\n")
-                        + L.t("设置 → 应用设置 → 应用管理 → 对话总结 → 省电策略 → 无限制\n\n")
+                        + L.t("设置 → 应用设置 → 应用管理 → 接话 → 省电策略 → 无限制\n\n")
                         + L.t("华为 / 荣耀\n")
-                        + L.t("设置 → 电池 → 应用启动管理 → 对话总结 → 关闭「自动管理」并全部允许\n\n")
+                        + L.t("设置 → 电池 → 应用启动管理 → 接话 → 关闭「自动管理」并全部允许\n\n")
                         + "vivo / iQOO\n"
-                        + L.t("设置 → 电池 → 后台耗电管理 → 对话总结 → 允许后台高耗电\n\n")
+                        + L.t("设置 → 电池 → 后台耗电管理 → 接话 → 允许后台高耗电\n\n")
                         + L.t("三星\n")
                         + L.t("设置 → 电池 → 后台使用限制 → 从「休眠应用」中移除\n\n")
                         + L.t("其他安卓\n")
-                        + L.t("设置 → 应用 → 对话总结 → 电池 → 不受限制"),
+                        + L.t("设置 → 应用 → 接话 → 电池 → 不受限制"),
                 12, p.textPrimary);
         paths.setLineSpacing(Ui.dp(this, 3), 1.15f);
         int pp = Ui.dp(this, 14);

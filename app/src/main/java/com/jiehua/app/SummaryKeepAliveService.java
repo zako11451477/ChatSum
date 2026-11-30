@@ -1,4 +1,4 @@
-package com.workbuddy.chatsum;
+package com.jiehua.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -53,7 +53,7 @@ public class SummaryKeepAliveService extends Service {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                    "com.workbuddy.chatsum:summary");
+                    "com.jiehua.app:summary");
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
         }
