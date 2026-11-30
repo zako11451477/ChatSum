@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
         uploadCard.addView(uploadInfo);
         headerView.addView(uploadCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
-        aiBtn = Ui.button(this, L.t("AI 分析 zip 文件结构（提高读取准确度）"), p.opBg, p.opText, p.ripple);
+        aiBtn = Ui.button(this, L.t("AI 分析文件结构（提高读取准确度）"), p.opBg, p.opText, p.ripple);
         aiBtn.setTextSize(14);
         aiBtn.setOnClickListener(v -> aiAnalyze());
         LinearLayout.LayoutParams aiLp = Ui.margins(0, Ui.dp(this, 12), 0, 0);
@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
         listHeader.addView(selectAll);
         headerView.addView(listHeader);
 
-        emptyHint = Ui.text(this, L.t("上传 ZIP 后，这里会列出对话\n点击条目勾选需要总结的内容"), 13, p.textSecondary);
+        emptyHint = Ui.text(this, L.t("上传文件后，这里会列出对话\n点击条目勾选需要总结的内容"), 13, p.textSecondary);
         emptyHint.setGravity(Gravity.CENTER);
         emptyHint.setPadding(0, Ui.dp(this, 32), 0, Ui.dp(this, 16));
         headerView.addView(emptyHint);

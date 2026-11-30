@@ -3,10 +3,8 @@
 "高级设置": "Settings",
 "还没有配置 API Key，点这里完成设置 →": "No API key yet — tap here to finish setup →",
 "尚未选择文件": "No file selected",
-"AI 分析 zip 文件结构（提高读取准确度）": "Let AI inspect the ZIP structure (better accuracy)",
 "文件解析结果 · 选择要总结的对话": "Parsed files · choose conversations to summarize",
 "全选 / 全不选": "Select all / none",
-"上传 ZIP 后，这里会列出对话\n点击条目勾选需要总结的内容": "After uploading a ZIP, conversations appear here.\nTap one to include it.",
 "点击开始总结对话": "Start summarizing",
 "导出总结对话 TXT（一个对话一个文件）": "Export summaries as TXT (one file per conversation)",
 "文件名前缀": "Filename prefix",
@@ -330,5 +328,7 @@
 "已删除": "Deleted",
 "推荐总字数约 %d 字（%d 段 × %d 字 × 1.75），仅作参考，不是必须。": "Suggested total: about %d characters (%d segments × %d chars × 1.75). Reference only, not required.",
 "这是一张横向壁纸": "This is a landscape wallpaper",
-"当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n推荐换一张竖图，或者横屏使用本应用。": "You're in portrait, so the sides will be cropped and it may not look right.\n\nConsider a portrait image, or use this app in landscape."
+"当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n推荐换一张竖图，或者横屏使用本应用。": "You're in portrait, so the sides will be cropped and it may not look right.\n\nConsider a portrait image, or use this app in landscape.",
+"上传文件后，这里会列出对话\n点击条目勾选需要总结的内容": "Uploaded files show up here as conversations.\nTap a row to select it for summarizing.",
+"AI 分析文件结构（提高读取准确度）": "Let AI analyze the file structure (better accuracy)"
 }
