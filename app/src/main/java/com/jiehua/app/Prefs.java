@@ -44,6 +44,10 @@ class Prefs {
     /** 总结精细度：0 粗略 / 1 较为细致 / 2 精确。 */
     static final String[] DETAIL_NAMES = {"粗略", "较为细致", "精确"};
 
+    /** 思考强度：对应 reasoning_effort 的 low / medium / high。 */
+    static final String[] THINK_LEVELS = {"low", "medium", "high"};
+    static final String[] THINK_NAMES = {"低", "中", "高"};
+
     static final String DEFAULT_PROMPT =
             "你是对话总结助手。请根据用户消息中的标签指令总结 AI 对话记录：\n"
                     + "- 提炼主要话题与目标、关键结论与重要信息；普通聊天没有实际任务时写“无明确待办事项”\n"
@@ -82,6 +86,11 @@ class Prefs {
     String profileName = "";       // 当前选中的自定义供应商名称
     boolean detailEnabled = false; // 精细度控制开关：关闭时沿用原有总结风格
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
+    boolean thinkingEnabled = false; // 思考设置：开启后发送 reasoning_effort
+    int thinkingLevel = 1;           // 0 low / 1 medium / 2 high
+    boolean webSearch = false;       // 总结时联网搜索（需服务商支持）
+    String appendPrompt = "";        // 追加提示词：在内置提示词后追加，不覆盖
+    String convTitles = "";          // 用户自定义的对话名（JSON：key -> 标题）
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
     String lang = "system";        // 界面语言：system / zh / zh-TW / en / ja / ru
     int wallpaper = 0;             // 0 无壁纸 / 1 已启用（图片来自相册或导入的 ZIP）
@@ -114,6 +123,11 @@ class Prefs {
         p.profileName = sp.getString("profileName", "");
         p.detailEnabled = sp.getBoolean("detailEnabled", false);
         p.detail = sp.getInt("detail", 1);
+        p.thinkingEnabled = sp.getBoolean("thinkingEnabled", false);
+        p.thinkingLevel = sp.getInt("thinkingLevel", 1);
+        p.webSearch = sp.getBoolean("webSearch", false);
+        p.appendPrompt = sp.getString("appendPrompt", "");
+        p.convTitles = sp.getString("convTitles", "");
         p.theme = sp.getString("theme", Theme.AUTO);
         p.lang = sp.getString("lang", "system");
         p.wallpaper = sp.getInt("wallpaper", 0);
@@ -156,6 +170,11 @@ class Prefs {
                 .putString("profileName", profileName)
                 .putBoolean("detailEnabled", detailEnabled)
                 .putInt("detail", detail)
+                .putBoolean("thinkingEnabled", thinkingEnabled)
+                .putInt("thinkingLevel", thinkingLevel)
+                .putBoolean("webSearch", webSearch)
+                .putString("appendPrompt", appendPrompt)
+                .putString("convTitles", convTitles)
                 .putString("theme", theme)
                 .putString("lang", lang)
                 .putInt("wallpaper", wallpaper)
@@ -208,7 +227,49 @@ class Prefs {
         return null;
     }
 
+    /**
+     * 实际使用的系统提示词：自定义提示词（没填就用内置）在前，追加提示词在后。
+     * 追加内容不覆盖原提示词，只做补充；两者冲突时模型可能行为不一致。
+     */
     String effectivePrompt() {
-        return prompt == null || prompt.trim().isEmpty() ? DEFAULT_PROMPT : prompt;
+        String base = prompt == null || prompt.trim().isEmpty() ? DEFAULT_PROMPT : prompt;
+        if (appendPrompt == null || appendPrompt.trim().isEmpty()) return base;
+        return base + "\n\n" + appendPrompt.trim();
+    }
+
+    // ---------------- 对话自定义命名 ----------------
+
+    private static String titleKey(String file, String original) {
+        return (file == null ? "" : file) + "\u0001" + (original == null ? "" : original);
+    }
+
+    /** 用户在列表里改过的名字；没改过返回 null。 */
+    String customTitle(String file, String original) {
+        if (convTitles == null || convTitles.trim().isEmpty()) return null;
+        try {
+            JSONObject o = new JSONObject(convTitles);
+            String v = o.optString(titleKey(file, original), "");
+            return v.trim().isEmpty() ? null : v;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** 保存自定义名；传空串表示恢复原标题。 */
+    void setCustomTitle(String file, String original, String title) {
+        JSONObject o;
+        try {
+            o = convTitles == null || convTitles.trim().isEmpty()
+                    ? new JSONObject() : new JSONObject(convTitles);
+        } catch (Exception e) {
+            o = new JSONObject();
+        }
+        try {
+            String k = titleKey(file, original);
+            if (title == null || title.trim().isEmpty()) o.remove(k);
+            else o.put(k, title.trim());
+            convTitles = o.toString();
+        } catch (Exception ignored) {
+        }
     }
 }

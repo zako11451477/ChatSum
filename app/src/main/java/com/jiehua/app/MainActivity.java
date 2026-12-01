@@ -54,11 +54,15 @@ public class MainActivity extends Activity {
     private final ArrayList<Result> results = new ArrayList<>();
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
     private volatile boolean summaryRunning;
+    private volatile boolean stopRequested;
     private BaseAdapter adapter;
     private TextView uploadInfo, progressText, emptyHint, setupBanner, stageText;
     private ProgressBar bar, stageBar;
     private EditText fileName;
-    private Button startBtn, aiBtn;
+    private Button startBtn, aiBtn, stopBtn;
+    private LinearLayout convProgBox;
+    private final ArrayList<TextView> convLabels = new ArrayList<>();
+    private final ArrayList<ProgressBar> convBars = new ArrayList<>();
     private String appliedTheme;
     private String appliedWallPath;
     private String appliedLang;
@@ -180,17 +184,32 @@ public class MainActivity extends Activity {
         startLp.height = Ui.dp(this, 56);
         footerView.addView(startBtn, startLp);
 
+        // 停止按钮：与开始按钮占同一位置，只在总结进行时显示
+        stopBtn = Ui.button(this, L.t("停止总结"), p.opBg, 0xFFE5484D, p.ripple);
+        stopBtn.setOnClickListener(v -> requestStop());
+        stopBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams stopLp = Ui.margins(0, Ui.dp(this, 16), 0, 0);
+        stopLp.height = Ui.dp(this, 56);
+        footerView.addView(stopBtn, stopLp);
+
+        // 总进度：所有已勾选对话的完成比例
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setVisibility(View.GONE);
         footerView.addView(bar, Ui.margins(0, Ui.dp(this, 12), 0, 0));
 
-        // 阶段进度：分段 / 合并 / 性格 / 画像各走一条，显示 xx%（xx/50）
-        stageBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        stageBar.setVisibility(View.GONE);
-        footerView.addView(stageBar, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        // 阶段：文字在前（写明这一步在干什么 + xx/xx），条形在后
         stageText = Ui.text(this, "", 12, p.primary);
         stageText.setVisibility(View.GONE);
-        footerView.addView(stageText, Ui.margins(0, Ui.dp(this, 6), 0, 0));
+        footerView.addView(stageText, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        stageBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        stageBar.setVisibility(View.GONE);
+        footerView.addView(stageBar, Ui.margins(0, Ui.dp(this, 6), 0, 0));
+
+        // 每个对话一行：文件名 + 当前动作 + 自己的进度条
+        convProgBox = new LinearLayout(this);
+        convProgBox.setOrientation(LinearLayout.VERTICAL);
+        convProgBox.setVisibility(View.GONE);
+        footerView.addView(convProgBox, Ui.margins(0, Ui.dp(this, 12), 0, 0));
 
         progressText = Ui.text(this, "", 12, p.textSecondary);
         progressText.setVisibility(View.GONE);
@@ -200,8 +219,7 @@ public class MainActivity extends Activity {
         exportCard.addView(Ui.title(this, L.t("导出总结对话 TXT（一个对话一个文件）"), p.textPrimary));
         LinearLayout exportRow = Ui.row(this);
         exportRow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        fileName = Ui.input(this, L.t("文件名前缀"), p.bg, p.textPrimary, p.textSecondary);
-        fileName.setText(L.t("对话总结"));
+        fileName = Ui.input(this, L.t("文件名前缀（留空则直接用对话名）"), p.bg, p.textPrimary, p.textSecondary);
         exportRow.addView(fileName, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView ext = Ui.text(this, ".txt", 15, p.textSecondary);
         ext.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
@@ -358,9 +376,11 @@ public class MainActivity extends Activity {
                 Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri));
                 String prefix = fileName.getText().toString().trim();
-                if (prefix.isEmpty()) prefix = L.t("对话总结");
                 for (Result r : results) {
-                    String name = results.size() == 1 ? prefix : prefix + " - " + r.title;
+                    // 一个对话一个文件，文件名直接用这个对话的名字（可在列表里长按改）
+                    String base = r.title == null || r.title.trim().isEmpty()
+                            ? L.t("对话总结") : r.title.trim();
+                    String name = prefix.isEmpty() ? base : prefix + " - " + base;
                     name = sanitize(name) + ".txt";
                     Uri doc = DocumentsContract.createDocument(getContentResolver(), parent, "text/plain", name);
                     if (doc == null) continue;
@@ -532,6 +552,37 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
+    /** 列表与导出用的名字：用户改过就用他改的，否则用解析出的标题。 */
+    private String displayTitle(ZipParser.Conv c) {
+        String custom = prefs.customTitle(c.fileName, c.origTitle);
+        return custom != null ? custom : c.title;
+    }
+
+    /** 长按对话行 → 重命名；只影响显示和导出文件名。 */
+    private void renameConv(ZipParser.Conv c) {
+        final EditText input = Ui.input(this, L.t("对话名"), p.bg, p.textPrimary, p.textSecondary);
+        input.setText(displayTitle(c));
+        input.setSelection(input.getText().length());
+
+        LinearLayout box = Dlg.shell(this, p);
+        box.addView(Dlg.heading(this, p, L.t("重命名对话"),
+                L.t("只改列表显示和导出的文件名，不影响总结内容。留空可恢复原标题。")));
+        box.addView(input, Ui.margins(0, Ui.dp(this, 14), 0, 0));
+
+        final android.app.Dialog d = new android.app.Dialog(this);
+        LinearLayout bar2 = Dlg.buttonBar(this, p);
+        bar2.addView(Dlg.flatButton(this, p, L.t("取消"), p.textSecondary, false, d::dismiss));
+        bar2.addView(Dlg.flatButton(this, p, L.t("确定"), p.primary, true, () -> {
+            prefs.setCustomTitle(c.fileName, c.origTitle, input.getText().toString().trim());
+            prefs.save(this);
+            adapter.notifyDataSetChanged();
+            d.dismiss();
+        }));
+        box.addView(bar2);
+        d.setContentView(box, new ViewGroup.LayoutParams(-1, -2));
+        Dlg.showSized(this, d);
+    }
+
     private void startSummary() {
         final ArrayList<ZipParser.Conv> sel = new ArrayList<>();
         for (ZipParser.Conv c : convs) if (c.selected) sel.add(c);
@@ -545,14 +596,20 @@ public class MainActivity extends Activity {
             return;
         }
         summaryRunning = true;
+        stopRequested = false;
         startBtn.setEnabled(false);
+        startBtn.setVisibility(View.GONE);
         aiBtn.setEnabled(false);
+        stopBtn.setEnabled(true);
+        stopBtn.setText(L.t("停止总结"));
+        stopBtn.setVisibility(View.VISIBLE);
         results.clear();
         bar.setVisibility(View.VISIBLE);
         bar.setMax(sel.size());
         bar.setProgress(0);
         stageBar.setVisibility(View.GONE);
         stageText.setVisibility(View.GONE);
+        buildConvProgress(sel);
         progressText.setVisibility(View.VISIBLE);
         progressText.setText(prefs.keepAlive
                 ? L.t("准备总结 · 后台保活已开启，建议保持 App 在前台")
@@ -571,22 +628,37 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             int failed = 0;
             boolean networkAborted = false;
+            boolean stopped = false;
             String lastError = "";
             for (int i = 0; i < sel.size(); i++) {
+                if (stopRequested) {
+                    stopped = true;
+                    break;
+                }
                 ZipParser.Conv c = sel.get(i);
                 final int idx = i;
-                runOnUiThread(() -> progressText.setText(
-                        L.t("正在总结 (") + (idx + 1) + "/" + sel.size() + ") " + c.title));
+                final String dname = displayTitle(c);
+                runOnUiThread(() -> {
+                    progressText.setText(L.t("正在总结 (") + (idx + 1) + "/" + sel.size() + ") " + dname);
+                    setConvProgressNow(idx, dname + L.t(" · 进行中"), 0);
+                });
                 try {
                     String out = summarizeOne(c, idx, sel.size());
-                    results.add(new Result(c.title, out));
+                    results.add(new Result(dname, out));
+                    runOnUiThread(() -> setConvProgressNow(idx, dname + L.t(" · 已完成"), 100));
+                } catch (StopRequested e) {
+                    stopped = true;
+                    runOnUiThread(() -> setConvProgressNow(idx, dname + L.t(" · 已停止"), 0));
+                    break;
                 } catch (Exception e) {
                     failed++;
                     lastError = e.getMessage() == null ? L.t("未知错误") : e.getMessage();
                     final String shownError = lastError;
-                    runOnUiThread(() -> progressText.setText(
-                            L.t("总结失败 (") + (idx + 1) + "/" + sel.size() + ") "
-                                    + c.title + "：" + shownError));
+                    runOnUiThread(() -> {
+                        progressText.setText(L.t("总结失败 (") + (idx + 1) + "/" + sel.size() + ") "
+                                + dname + "：" + shownError);
+                        setConvProgressNow(idx, dname + L.t(" · 失败"), 0);
+                    });
                     if (Summarizer.isNetworkFailure(e)) {
                         networkAborted = true;
                         runOnUiThread(() -> bar.setProgress(idx + 1));
@@ -598,35 +670,107 @@ public class MainActivity extends Activity {
             }
             final int failedCount = failed;
             final boolean netAbort = networkAborted;
+            final boolean wasStopped = stopped;
             final String error = lastError;
             final int okCount = results.size();
-            runOnUiThread(() -> finishSummaryUi(okCount, failedCount, netAbort, error));
+            runOnUiThread(() -> finishSummaryUi(okCount, failedCount, netAbort, error, wasStopped));
         }).start();
     }
 
-    private void finishSummaryUi(int okCount, int failedCount, boolean networkAborted, String error) {
+    private void finishSummaryUi(int okCount, int failedCount, boolean networkAborted,
+                                 String error, boolean stopped) {
         summaryRunning = false;
+        stopRequested = false;
         startBtn.setEnabled(true);
+        startBtn.setVisibility(View.VISIBLE);
+        stopBtn.setVisibility(View.GONE);
+        stopBtn.setEnabled(true);
         aiBtn.setEnabled(true);
         bar.setVisibility(View.GONE);
         stageBar.setVisibility(View.GONE);
         stageText.setVisibility(View.GONE);
+        convProgBox.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SummaryKeepAliveService.stop(this);
 
+        String downgrade = Summarizer.lastDowngrade;
+        Summarizer.lastDowngrade = null;
+        String extra = downgrade == null ? "" : "\n" + downgrade;
+
+        if (stopped) {
+            progressText.setText(L.t("已停止 · 完成 ") + okCount + L.t(" 个，已完成的分段会保留，再点开始可继续")
+                    + extra);
+            toast(L.t("已停止"));
+            return;
+        }
         if (failedCount == 0) {
-            progressText.setText(L.t("总结完成，共 ") + okCount + L.t(" 个文件，可在下方导出"));
+            progressText.setText(L.t("总结完成，共 ") + okCount + L.t(" 个文件，可在下方导出") + extra);
             toast(L.t("总结完成"));
             return;
         }
         if (networkAborted) {
             progressText.setText(L.t("网络中断，已完成 ") + okCount + L.t(" 个，失败 ") + failedCount
-                    + L.t(" 个。已成功的段落会保留，网络恢复后再次点击开始可续跑。\n") + error);
+                    + L.t(" 个。已成功的段落会保留，网络恢复后再次点击开始可续跑。\n") + error + extra);
             toast(L.t("网络中断，已完成进度已保留"));
         } else {
             progressText.setText(L.t("总结结束：成功 ") + okCount + L.t(" 个，失败 ") + failedCount
-                    + L.t(" 个。失败内容未加入导出。\n") + error);
+                    + L.t(" 个。失败内容未加入导出。\n") + error + extra);
             toast(L.t("部分对话总结失败，请查看错误信息"));
+        }
+    }
+
+    /** 用户点了停止：只标记，当前这一段请求会先跑完。 */
+    private void requestStop() {
+        if (!summaryRunning) return;
+        stopRequested = true;
+        stopBtn.setEnabled(false);
+        stopBtn.setText(L.t("正在停止…"));
+        progressText.setText(L.t("正在停止：当前这段请求跑完后就会停下，已完成的段落会保留"));
+    }
+
+    /** 为每个待总结的对话建一行：名字 + 状态 + 自己的进度条。 */
+    private void buildConvProgress(ArrayList<ZipParser.Conv> sel) {
+        convLabels.clear();
+        convBars.clear();
+        convProgBox.removeAllViews();
+        convProgBox.setVisibility(View.VISIBLE);
+        for (int i = 0; i < sel.size(); i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+
+            TextView tv = Ui.text(this, displayTitle(sel.get(i)) + L.t(" · 等待中"), 12, p.textSecondary);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(tv);
+
+            ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setMax(100);
+            pb.setProgress(0);
+            row.addView(pb, Ui.margins(0, Ui.dp(this, 4), 0, 0));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = Ui.dp(this, 10);
+            convProgBox.addView(row, lp);
+            convLabels.add(tv);
+            convBars.add(pb);
+        }
+    }
+
+    /** 必须在主线程调用。 */
+    private void setConvProgressNow(int i, String label, int pct) {
+        if (i < 0 || i >= convBars.size()) return;
+        convBars.get(i).setProgress(Math.max(0, Math.min(100, pct)));
+        convLabels.get(i).setText(label);
+    }
+
+    private void setConvProgress(int i, String label, int pct) {
+        runOnUiThread(() -> setConvProgressNow(i, label, pct));
+    }
+
+    /** 用户主动停止时抛出，与失败区分开，不计入失败数。 */
+    static class StopRequested extends Exception {
+        StopRequested() {
+            super("stopped by user");
         }
     }
 
@@ -647,6 +791,7 @@ public class MainActivity extends Activity {
 
     /** 单个对话：消息树选择 → 分段/合并总结 → 可选风格与用户信息迁移区块。 */
     private String summarizeOne(ZipParser.Conv c, int idx, int total) throws Exception {
+        final String dname = displayTitle(c);
         boolean forceSeg = c.size > 1024 * 1024; // >1MB 强制分段
         boolean useSeg = prefs.segmentEnabled || forceSeg;
         int n = useSeg ? Math.max(1, Math.min(50, prefs.segments)) : 1;
@@ -661,12 +806,15 @@ public class MainActivity extends Activity {
         }
 
         if (n <= 1) {
+            if (stopRequested) throw new StopRequested();
             stage(L.t("总结"), 0, 1);
+            setConvProgress(idx, dname + " · " + L.t("单段总结"), 10);
             String payload = Summarizer.taggedRequest(L.t("对话总结"), "single", 0, 1,
                     Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
                     Summarizer.summaryTags(prefs));
             String base = Summarizer.chat(prefs, payload, retryListener);
             stage(L.t("总结"), 1, 1);
+            setConvProgress(idx, dname + " · " + L.t("单段总结"), 90);
             return appendMigrationSections(c, base, idx, total);
         }
 
@@ -677,18 +825,21 @@ public class MainActivity extends Activity {
         if (cachedCount > 0) {
             runOnUiThread(() -> progressText.setText(
                     L.t("检测到上次未完成的进度，复用已完成 ") + cachedCount + L.t(" 段，继续总结 ")
-                            + c.title));
+                            + dname));
         }
 
         ArrayList<String> summaries = new ArrayList<>();
         for (int j = 0; j < parts.size(); j++) {
+            if (stopRequested) throw new StopRequested();
             String r = cached != null && j < cached.size() ? cached.get(j) : null;
             final int segTotal = parts.size();
             stage(L.t("分段总结"), j, segTotal);
+            setConvProgress(idx, dname + " · " + L.t("第 ") + (j + 1) + "/" + segTotal + L.t(" 段"),
+                    (j * 80) / Math.max(1, segTotal));
             if (r == null || r.trim().isEmpty()) {
                 final int segIdx = j;
                 runOnUiThread(() -> progressText.setText(
-                        L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
+                        L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + dname
                                 + L.t(" · 第 ") + (segIdx + 1) + "/" + segTotal + L.t(" 段")));
                 try {
                     String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment", j, parts.size(),
@@ -707,6 +858,8 @@ public class MainActivity extends Activity {
             }
             summaries.add(r);
             stage(L.t("分段总结"), j + 1, segTotal);
+            setConvProgress(idx, dname + " · " + L.t("第 ") + (j + 1) + "/" + segTotal + L.t(" 段"),
+                    ((j + 1) * 80) / Math.max(1, segTotal));
             partialSegments.put(cacheKey, new ArrayList<>(summaries));
         }
 
@@ -719,9 +872,11 @@ public class MainActivity extends Activity {
             }
             base = joined.toString().trim();
         } else {
+            if (stopRequested) throw new StopRequested();
             runOnUiThread(() -> progressText.setText(
-                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并大总结")));
+                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + dname + L.t(" · 合并大总结")));
             stage(L.t("合并大总结"), 0, 1);
+            setConvProgress(idx, dname + " · " + L.t("合并大总结"), 85);
             StringBuilder body = new StringBuilder();
             for (int j = 0; j < summaries.size(); j++) {
                 body.append("<summary index=\"").append(j + 1).append("\">\n")
@@ -733,6 +888,7 @@ public class MainActivity extends Activity {
                         Summarizer.mergeTags(prefs));
                 base = Summarizer.chat(prefs, payload, retryListener);
                 stage(L.t("合并大总结"), 1, 1);
+                setConvProgress(idx, dname + " · " + L.t("合并大总结"), 92);
             } catch (Exception e) {
                 throw new Exception(L.t("合并大总结失败：") + e.getMessage()
                         + L.t("。各段已完成并保留，网络恢复后再次开始将直接重试合并。"), e);
@@ -760,11 +916,11 @@ public class MainActivity extends Activity {
         out.append("\n\n---\n【新对话迁移说明】\n")
                 .append(L.t("以下附加区块来自原对话的最终生效分支，可作为新对话的背景与延续要求。"));
 
-        if (prefs.extractStyle) {
+        if (prefs.extractStyle && !stopRequested) {
             final int mode = Math.max(0, Math.min(1, prefs.styleMode));
             final String stageName = mode == 0 ? L.t("提取近期状态") : L.t("提取说话风格");
             runOnUiThread(() -> progressText.setText(
-                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 提取 AI 说话风格")));
+                    L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + displayTitle(c) + L.t(" · 提取 AI 说话风格")));
             stage(stageName, 0, 1);
             try {
                 int sampleLen = mode == 0 ? 6000 : 16000;
@@ -790,7 +946,7 @@ public class MainActivity extends Activity {
             }
         }
 
-        if (prefs.includeProfile) {
+        if (prefs.includeProfile && !stopRequested) {
             try {
                 String full = ZipParser.extractDialogue(c.text, 2000000, false);
                 ArrayList<String> chunks = splitBySize(full, 24000);
@@ -805,7 +961,7 @@ public class MainActivity extends Activity {
                     final int part = j;
                     final int count = chunks.size();
                     runOnUiThread(() -> progressText.setText(
-                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title
+                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + displayTitle(c)
                                     + L.t(" · 提取迁移信息 ") + (part + 1) + "/" + count));
                     stage(L.t("提取迁移信息"), part, count);
                     String payload = Summarizer.taggedRequest(L.t("迁移信息提取"), "profile", j, chunks.size(),
@@ -824,7 +980,7 @@ public class MainActivity extends Activity {
                                 .append(infos.get(j)).append("\n</information_part>\n");
                     }
                     runOnUiThread(() -> progressText.setText(
-                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + c.title + L.t(" · 合并迁移信息")));
+                            L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + displayTitle(c) + L.t(" · 合并迁移信息")));
                     stage(L.t("合并迁移信息"), 0, 1);
                     String payload = Summarizer.taggedRequest(L.t("迁移信息合并"), "profile_merge", 0, 1,
                             Math.min(4000, prefs.totalChars), "information_parts", all.toString(),
@@ -904,7 +1060,7 @@ public class MainActivity extends Activity {
 
             LinearLayout col = new LinearLayout(MainActivity.this);
             col.setOrientation(LinearLayout.VERTICAL);
-            TextView title = Ui.text(MainActivity.this, conv.title, 15, p.textPrimary);
+            TextView title = Ui.text(MainActivity.this, displayTitle(conv), 15, p.textPrimary);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(title);
@@ -924,6 +1080,10 @@ public class MainActivity extends Activity {
             row.setOnClickListener(v -> {
                 conv.selected = !conv.selected;
                 cb.setChecked(conv.selected);
+            });
+            row.setOnLongClickListener(v -> {
+                renameConv(conv);
+                return true;
             });
             return row;
         }

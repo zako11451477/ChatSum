@@ -31,6 +31,7 @@ class ZipParser {
 
     static class Conv {
         String title;
+        String origTitle;   // 解析出的原始标题（去重后），自定义命名的 key
         String fileName;
         String text;
         long size;
@@ -105,7 +106,7 @@ class ZipParser {
 
             // 旧版导出：单个文件里打包多条会话（conversations.json 或其分片）
             if (base.startsWith("conversations") || text.trim().startsWith("[")) {
-                if (parseLegacyBag(text, list)) continue;
+                if (parseLegacyBag(text, list, baseName)) continue;
             }
 
             // 通用识别：只看「角色 + 正文」的形状，不认平台，能把一个文件拆成多个对话。
@@ -117,7 +118,8 @@ class ZipParser {
                     conv.text = pc.json;
                     conv.size = pc.json.getBytes("UTF-8").length;
                     conv.title = pc.title == null || pc.title.trim().isEmpty()
-                            ? stripJsonSuffix(baseName) : pc.title.trim();
+                            || looksLikeFileName(pc.title, baseName)
+                            ? fallbackTitle(pc.json, baseName) : pc.title.trim();
                     list.add(conv);
                 }
                 continue;
@@ -204,7 +206,8 @@ class ZipParser {
                 conv.size = pc.json.length();
             }
             conv.title = pc.title == null || pc.title.trim().isEmpty()
-                    ? plainTitle(pc.json) : pc.title;
+                    || looksLikeFileName(pc.title, base)
+                    ? fallbackTitle(pc.json, base) : pc.title;
             list.add(conv);
         }
         if (list.isEmpty()) {
@@ -255,6 +258,45 @@ class ZipParser {
         return name.replaceAll("(?i)\\.json$", "");
     }
 
+    /** 这个「标题」其实只是文件名吗？（含去后缀后加序号的形态） */
+    private static boolean looksLikeFileName(String title, String fileName) {
+        String b = stripJsonSuffix(fileName == null ? "" : fileName).trim();
+        if (b.isEmpty()) return false;
+        String t = title.trim();
+        if (t.equals(b)) return true;
+        return t.matches(java.util.regex.Pattern.quote(b) + "\\s+\\d+");
+    }
+
+    /**
+     * 标题缺失时的兜底：先看对话内容的第一句用户发言，实在没有才退回文件名。
+     * 之前直接拿文件名顶替，列表里就出现一串「xxx.json」，看不出是哪个对话。
+     */
+    private static String fallbackTitle(String json, String fileName) {
+        String fromText = titleFromText(json);
+        if (fromText != null && !fromText.trim().isEmpty()) return fromText;
+        return stripJsonSuffix(fileName == null ? "" : fileName);
+    }
+
+    /** 从对话 JSON 里取第一句用户发言做标题；超过 2MB 不解析，避免拖慢导入。 */
+    private static String titleFromText(String json) {
+        if (json == null || json.length() > 2 * 1024 * 1024) return null;
+        try {
+            String d = extractDialogue(json, 1500, false);
+            if (d == null) return null;
+            for (String line : d.split("\\r?\\n")) {
+                String s = line.trim();
+                if (s.isEmpty()) continue;
+                s = s.replaceAll("^(用户|User|user|Human|human)\\s*[:：]\\s*", "");
+                s = s.replaceAll("^#+\\s*", "").trim();
+                if (s.isEmpty()) continue;
+                if (s.length() > 30) s = s.substring(0, 30) + "…";
+                return s;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     /** 同一平台常把多个对话叫同一个名字，加序号避免导出时互相覆盖。 */
     private static void dedupeTitles(ArrayList<Conv> list) {
         HashMap<String, Integer> seen = new HashMap<>();
@@ -268,13 +310,15 @@ class ZipParser {
             seen.put(key, n + 1);
             c.title = key + " (" + (n + 1) + ")";
         }
+        // 去重后的标题才是「原始标题」，作为用户自定义命名的稳定 key
+        for (Conv c : list) c.origTitle = c.title;
     }
 
     /**
      * 旧版导出的会话容器：顶层是数组，或 {"conversations":[...]}，
      * 每个元素都是带 mapping 消息树的独立会话。解析成功返回 true。
      */
-    private static boolean parseLegacyBag(String json, ArrayList<Conv> out) {
+    private static boolean parseLegacyBag(String json, ArrayList<Conv> out, String fileName) {
         try {
             String t = json.trim();
             JSONArray arr;
@@ -299,7 +343,7 @@ class ZipParser {
                 String raw = c.toString();
                 Conv conv = new Conv();
                 conv.title = title;
-                conv.fileName = title + ".json";
+                conv.fileName = fileName;
                 conv.text = raw;
                 conv.size = raw.getBytes("UTF-8").length;
                 out.add(conv);

@@ -49,6 +49,9 @@ class Summarizer {
         return chatWithSystem(p, systemPrompt, userContent, null);
     }
 
+    /** 上一次请求是否因为服务商不支持可选字段而降级；供界面提示一次。 */
+    static volatile String lastDowngrade = null;
+
     static String chatWithSystem(Prefs p, String systemPrompt, String userContent,
                                  RetryListener listener) throws Exception {
         JSONObject body = new JSONObject();
@@ -60,8 +63,30 @@ class Summarizer {
         body.put("messages", messages);
         body.put("stream", false);
 
-        String resp = request("POST", trimSlash(p.base) + "/chat/completions",
-                p.key, body.toString(), listener);
+        final boolean think = p.thinkingEnabled;
+        final boolean web = p.webSearch;
+        if (think) {
+            int lv = Math.max(0, Math.min(2, p.thinkingLevel));
+            body.put("reasoning_effort", Prefs.THINK_LEVELS[lv]);
+        }
+        // OpenAI 兼容的联网搜索参数；Grok / 部分中转支持，其余服务商多半会忽略或拒绝
+        if (web) body.put("web_search_options", new JSONObject().put("search_context_size", "medium"));
+
+        String url = trimSlash(p.base) + "/chat/completions";
+        String resp;
+        try {
+            resp = request("POST", url, p.key, body.toString(), listener);
+        } catch (HttpException e) {
+            // 400 且开了可选字段：大概率是服务商不认识这些参数，去掉后重试一次，避免整轮总结直接失败
+            if ((!think && !web) || e.code != 400) throw e;
+            body.remove("reasoning_effort");
+            body.remove("web_search_options");
+            StringBuilder sb = new StringBuilder();
+            if (think) sb.append("思考设置");
+            if (web) sb.append(sb.length() > 0 ? "、联网搜索" : "联网搜索");
+            lastDowngrade = sb + "不被当前服务商支持，已自动关闭后重试";
+            resp = request("POST", url, p.key, body.toString(), listener);
+        }
         JSONObject json = new JSONObject(resp);
         return json.getJSONArray("choices")
                 .getJSONObject(0)

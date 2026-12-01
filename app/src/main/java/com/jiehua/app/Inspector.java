@@ -20,10 +20,10 @@ final class Inspector {
         try {
             String t = json == null ? "" : json.trim();
             if (t.isEmpty()) return "空文件";
-            // 超大文件不解析：new JSONObject 会在内存里铺开整棵树，几十 MB 的对话容易直接 OOM。
-            // 这种情况给模型一句结论就够了，具体判断交给本地规则。
-            if (t.length() > 4 * 1024 * 1024) {
-                return "文件过大（约 " + (t.length() / 1024 / 1024) + " MB），已跳过结构解析";
+            // 超大文件不整棵解析：new JSONObject 会把整棵树铺进内存，几十 MB 容易直接 OOM。
+            // 但不是直接放弃——改成只扫前 400KB 的字段名，仍然能给模型有用的结构线索。
+            if (t.length() > 12 * 1024 * 1024) {
+                return lightweightSkeleton(t, budget);
             }
             Object root = t.startsWith("[") ? new JSONArray(t) : new JSONObject(t);
             describe(root, sb, 0, budget, "");
@@ -32,6 +32,26 @@ final class Inspector {
         }
         String out = sb.toString().trim();
         return out.isEmpty() ? "空结构" : out;
+    }
+
+    /** 超大文件的降级方案：只扫开头 400KB 的字段名，不把整棵树读进内存。 */
+    private static String lightweightSkeleton(String t, int budget) {
+        java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>();
+        int scan = Math.min(t.length(), 400 * 1024);
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"([A-Za-z_][A-Za-z0-9_]{0,40})\"\\s*:").matcher(t.substring(0, scan));
+        while (m.find() && keys.size() < 40) keys.add(m.group(1));
+        StringBuilder sb = new StringBuilder();
+        sb.append("文件较大（约 ").append(t.length() / 1024 / 1024)
+                .append(" MB），已改为只扫描开头部分的字段名（不含正文）。\n字段：");
+        int i = 0;
+        for (String k : keys) {
+            if (i++ > 0) sb.append(", ");
+            sb.append(k);
+        }
+        if (i == 0) sb.append("（未扫到形如 \"key\": 的字段）");
+        sb.append("\n注意：这只影响结构分析，不影响直接总结，本地规则仍会照常解析。");
+        return sb.toString();
     }
 
     private static void describe(Object o, StringBuilder sb, int depth, int budget, String prefix) {

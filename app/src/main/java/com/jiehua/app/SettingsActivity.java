@@ -57,7 +57,7 @@ public class SettingsActivity extends Activity {
 
     private P p;
     private Prefs prefs;
-    private EditText baseEdit, keyEdit, modelEdit;
+    private EditText baseEdit, keyEdit, modelEdit, appendEdit;
     private TextView balanceText, promptState, batteryState;
     private TextView lenRecommend, profileSub;
     private View profileRow;
@@ -244,6 +244,93 @@ public class SettingsActivity extends Activity {
         apiCard.addView(wizardBtn, wizardLp);
         content.addView(apiCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
+        // ================= 模型参数：思考强度 / 联网搜索 =================
+        LinearLayout modelCard = Ui.card(this, p.digitBg);
+        modelCard.addView(Ui.title(this, L.t("模型参数"), p.textPrimary));
+        TextView modelDesc = Ui.text(this,
+                L.t("以下参数通过 OpenAI 兼容接口发送，不同服务商支持程度不同：不认识的会被忽略，"
+                        + "或者自动关掉后重试一次，不会让总结直接失败。"),
+                12, p.textSecondary);
+        modelDesc.setPadding(0, Ui.dp(this, 8), 0, 0);
+        modelDesc.setLineSpacing(0, 1.35f);
+        modelCard.addView(modelDesc);
+
+        Switch thinkSwitch = makeSwitch(L.t("思考设置"), prefs.thinkingEnabled);
+        modelCard.addView(thinkSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+
+        final LinearLayout thinkRow = new LinearLayout(this);
+        thinkRow.setOrientation(LinearLayout.HORIZONTAL);
+        thinkRow.setPadding(0, Ui.dp(this, 8), 0, 0);
+        final TextView[] thinkPills = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            TextView pill = Ui.text(this, L.t(Prefs.THINK_NAMES[i]), 14, p.funcText);
+            pill.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            thinkPills[i] = pill;
+            thinkRow.addView(pill, lp);
+        }
+        final String[] thinkDescs = {
+                L.t("低：几乎不额外推理，响应快、花费少。适合纯整理和长文压缩。"),
+                L.t("中：默认档，准确度和速度之间取平衡。"),
+                L.t("高：先推理再作答，最准，但最慢也最贵。")
+        };
+        final TextView thinkHint = Ui.text(this, "", 12, p.textSecondary);
+        thinkHint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        thinkHint.setLineSpacing(0, 1.35f);
+
+        final Runnable refreshThink = () -> {
+            boolean on = prefs.thinkingEnabled;
+            thinkRow.setVisibility(on ? View.VISIBLE : View.GONE);
+            thinkHint.setVisibility(on ? View.VISIBLE : View.GONE);
+            int cur = Math.max(0, Math.min(2, prefs.thinkingLevel));
+            for (int i = 0; i < 3; i++) {
+                boolean sel = cur == i;
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(Ui.dp(this, 100));
+                gd.setColor(sel ? p.primary : p.funcBg);
+                thinkPills[i].setBackground(gd);
+                thinkPills[i].setTextColor(sel ? p.onPrimary : p.funcText);
+                thinkPills[i].setTypeface(Typeface.create(
+                        sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            }
+            thinkHint.setText(thinkDescs[cur]);
+        };
+        for (int i = 0; i < 3; i++) {
+            final int lv = i;
+            thinkPills[i].setOnClickListener(v -> {
+                if (prefs.thinkingLevel == lv) return;
+                prefs.thinkingLevel = lv;
+                prefs.save(this);
+                refreshThink.run();
+            });
+        }
+        thinkSwitch.setOnCheckedChangeListener((b, checked) -> {
+            prefs.thinkingEnabled = checked;
+            prefs.save(this);
+            refreshThink.run();
+        });
+        modelCard.addView(thinkRow);
+        modelCard.addView(thinkHint);
+        refreshThink.run();
+
+        Switch searchSwitch = makeSwitch(L.t("总结时联网搜索"), prefs.webSearch);
+        searchSwitch.setOnCheckedChangeListener((b, checked) -> {
+            prefs.webSearch = checked;
+            prefs.save(this);
+        });
+        modelCard.addView(searchSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        TextView searchHint = Ui.text(this,
+                L.t("开启后把联网搜索参数一并发给服务商，由它自己决定搜什么：内置搜索、Bing 或自建的索引。"
+                        + "总结聊天记录一般用不上，遇到需要核对事实、链接、时效信息的对话再开。"
+                        + "DeepSeek 这类不支持的服务商会忽略或报错，届时会自动关掉该参数并重试。"),
+                12, p.textSecondary);
+        searchHint.setPadding(0, Ui.dp(this, 6), 0, 0);
+        searchHint.setLineSpacing(0, 1.35f);
+        modelCard.addView(searchHint);
+
+        content.addView(modelCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -336,6 +423,24 @@ public class SettingsActivity extends Activity {
         resetLp.setMargins(Ui.dp(this, 12), 0, 0, 0);
         btnRow.addView(resetBtn, resetLp);
         promptCard.addView(btnRow);
+
+        promptCard.addView(divider());
+        promptCard.addView(Ui.label(this, L.t("追加提示词（在内置提示词之后追加，不覆盖）"), p.textSecondary));
+        appendEdit = Ui.input(this, L.t("例如：保留所有人名和地名，不要用「某」代替"), p.bg, p.textPrimary, p.textSecondary);
+        appendEdit.setMinLines(3);
+        appendEdit.setMaxLines(8);
+        appendEdit.setGravity(Gravity.TOP);
+        appendEdit.setText(prefs.appendPrompt == null ? "" : prefs.appendPrompt);
+        promptCard.addView(appendEdit);
+        TextView appendHint = Ui.text(this,
+                L.t("这段会拼在内置提示词后面，原来的规则不会被覆盖。"
+                        + "请尽量不要和 App 里的开关冲突——分段字数、精细度、内容宽松、对话连贯性、说话风格"
+                        + "各有一套管法，如果追加内容与之相反（比如一边要求「越短越好」一边把字数调得很高），"
+                        + "模型会顾此失彼，总结反而变差。"),
+                12, p.textSecondary);
+        appendHint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        appendHint.setLineSpacing(0, 1.35f);
+        promptCard.addView(appendHint);
         content.addView(promptCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
         // ================= 风格与迁移设置 =================
@@ -1628,6 +1733,7 @@ public class SettingsActivity extends Activity {
         prefs.base = baseEdit.getText().toString().trim();
         prefs.key = keyEdit.getText().toString().trim();
         prefs.model = modelEdit.getText().toString().trim();
+        if (appendEdit != null) prefs.appendPrompt = appendEdit.getText().toString().trim();
     }
 
     @Override
