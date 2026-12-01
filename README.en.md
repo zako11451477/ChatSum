@@ -46,6 +46,9 @@ one TXT you paste into the first message of a new chat
 
 - **Reads real exports** — platform ZIPs, plain TXT/Markdown, JSON. Files that are not chat logs get rejected with a clear message.
 - **Chunked summarization** — 1 to 50 segments. Long conversations don't get truncated into a mush.
+- **Stoppable and resumable** — hit stop mid-run; the current request finishes, finished segments are kept, and restarting picks up from there.
+- **Reasoning effort and web search** — optional `reasoning_effort` (low / medium / high) and `web_search_options`. Providers that don't accept them are detected, the field is dropped, and the request retried once.
+- **One TXT per conversation** — select five conversations, get five files named after them (long-press a row to rename).
 - **Continuity block** — appends a `【接着聊】` section covering characters, current scene, speaking style, and pending threads, so the persona survives the move.
 - **Speaking-style extraction** — pulls catchphrases, forms of address, and verbal tics into a separate section.
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
