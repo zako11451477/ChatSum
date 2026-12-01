@@ -167,6 +167,11 @@ public class MainActivity extends Activity {
         listHeader.addView(selectAll);
         headerView.addView(listHeader);
 
+        TextView renameHint = Ui.text(this,
+                L.t("长按任意条目可以改名，导出时就按这个名字生成 TXT"), 12, p.textSecondary);
+        renameHint.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), 0);
+        headerView.addView(renameHint);
+
         emptyHint = Ui.text(this, L.t("上传文件后，这里会列出对话\n点击条目勾选需要总结的内容"), 13, p.textSecondary);
         emptyHint.setGravity(Gravity.CENTER);
         emptyHint.setPadding(0, Ui.dp(this, 32), 0, Ui.dp(this, 16));

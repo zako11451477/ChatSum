@@ -361,5 +361,6 @@
   "重命名对话": "Rename conversation",
   "低": "Low",
   "中": "Medium",
-  "高": "High"
+  "高": "High",
+  "长按任意条目可以改名，导出时就按这个名字生成 TXT": "Long-press any row to rename it — the exported TXT uses that name."
 }
