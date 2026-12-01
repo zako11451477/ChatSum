@@ -57,7 +57,7 @@ public class SettingsActivity extends Activity {
 
     private P p;
     private Prefs prefs;
-    private EditText baseEdit, keyEdit, modelEdit, appendEdit;
+    private EditText baseEdit, keyEdit, modelEdit, appendEdit, searchBaseEdit, searchKeyEdit;
     private TextView balanceText, promptState, batteryState;
     private TextView lenRecommend, profileSub;
     private View profileRow;
@@ -315,19 +315,122 @@ public class SettingsActivity extends Activity {
         refreshThink.run();
 
         Switch searchSwitch = makeSwitch(L.t("总结时联网搜索"), prefs.webSearch);
+        modelCard.addView(searchSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+
+        final LinearLayout searchBox = new LinearLayout(this);
+        searchBox.setOrientation(LinearLayout.VERTICAL);
+        searchBox.setPadding(0, Ui.dp(this, 8), 0, 0);
+
+        // 通道：服务商内置 / 自建搜索
+        final TextView[] chanPills = new TextView[2];
+        LinearLayout chanRow = new LinearLayout(this);
+        chanRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] chanNames = {L.t("服务商内置"), L.t("自建搜索")};
+        for (int i = 0; i < 2; i++) {
+            TextView pill = Ui.text(this, chanNames[i], 13, p.funcText);
+            pill.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            chanPills[i] = pill;
+            chanRow.addView(pill, lp);
+        }
+        searchBox.addView(chanRow);
+
+        // 自建搜索的详细配置
+        final LinearLayout customBox = new LinearLayout(this);
+        customBox.setOrientation(LinearLayout.VERTICAL);
+        customBox.setPadding(0, Ui.dp(this, 10), 0, 0);
+
+        final TextView[] kindPills = new TextView[2];
+        LinearLayout kindRow = new LinearLayout(this);
+        kindRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] kindNames = {L.t("Tavily"), L.t("通用 Bearer")};
+        for (int i = 0; i < 2; i++) {
+            TextView pill = Ui.text(this, kindNames[i], 13, p.funcText);
+            pill.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 36), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            kindPills[i] = pill;
+            kindRow.addView(pill, lp);
+        }
+        customBox.addView(kindRow);
+
+        searchBaseEdit = Ui.input(this, "https://api.tavily.com/search", p.bg, p.textPrimary, p.textSecondary);
+        searchBaseEdit.setText(prefs.searchBase);
+        customBox.addView(searchBaseEdit, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+
+        searchKeyEdit = Ui.input(this, L.t("搜索 API Key"), p.bg, p.textPrimary, p.textSecondary);
+        searchKeyEdit.setText(prefs.searchKey);
+        customBox.addView(searchKeyEdit, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+
+        TextView customHint = Ui.text(this,
+                L.t("App 先把对话主题发给你填的接口，再把返回的标题和摘要塞进提示词交给模型。"
+                        + "Tavily 把 Key 放在请求体里，通用方式用 Authorization: Bearer。"
+                        + "服务商自身不支持内置搜索时（如 DeepSeek），可以靠这条通道补上。搜索失败不会中断总结。"),
+                12, p.textSecondary);
+        customHint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        customHint.setLineSpacing(0, 1.35f);
+        customBox.addView(customHint);
+        searchBox.addView(customBox);
+
+        final TextView searchHint = Ui.text(this, "", 12, p.textSecondary);
+        searchHint.setPadding(0, Ui.dp(this, 6), 0, 0);
+        searchHint.setLineSpacing(0, 1.35f);
+        searchBox.addView(searchHint);
+
+        final Runnable refreshSearch = () -> {
+            searchBox.setVisibility(prefs.webSearch ? View.VISIBLE : View.GONE);
+            int mode = Math.max(0, Math.min(1, prefs.searchMode));
+            for (int i = 0; i < 2; i++) {
+                boolean sel = mode == i;
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(Ui.dp(this, 100));
+                gd.setColor(sel ? p.primary : p.funcBg);
+                chanPills[i].setBackground(gd);
+                chanPills[i].setTextColor(sel ? p.onPrimary : p.funcText);
+                chanPills[i].setTypeface(Typeface.create(
+                        sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            }
+            customBox.setVisibility(mode == 1 ? View.VISIBLE : View.GONE);
+            int kind = Math.max(0, Math.min(1, prefs.searchKind));
+            for (int i = 0; i < 2; i++) {
+                boolean sel = kind == i;
+                GradientDrawable gd = new GradientDrawable();
+                gd.setCornerRadius(Ui.dp(this, 100));
+                gd.setColor(sel ? p.primary : p.funcBg);
+                kindPills[i].setBackground(gd);
+                kindPills[i].setTextColor(sel ? p.onPrimary : p.funcText);
+                kindPills[i].setTypeface(Typeface.create(
+                        sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            }
+            searchHint.setText(mode == 0
+                    ? L.t("把联网搜索参数一并发给服务商，由它自己决定搜什么。需要服务商支持（Grok、部分中转），"
+                            + "不支持时会自动关掉并重试一次。")
+                    : L.t("由 App 自己调用上面这个搜索接口，再把结果交给模型。适用于服务商不支持内置搜索的情况。"));
+        };
+        for (int i = 0; i < 2; i++) {
+            final int mi = i;
+            chanPills[i].setOnClickListener(v -> {
+                if (prefs.searchMode == mi) return;
+                prefs.searchMode = mi;
+                prefs.save(this);
+                refreshSearch.run();
+            });
+            final int ki = i;
+            kindPills[i].setOnClickListener(v -> {
+                if (prefs.searchKind == ki) return;
+                prefs.searchKind = ki;
+                prefs.save(this);
+                refreshSearch.run();
+            });
+        }
         searchSwitch.setOnCheckedChangeListener((b, checked) -> {
             prefs.webSearch = checked;
             prefs.save(this);
+            refreshSearch.run();
         });
-        modelCard.addView(searchSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
-        TextView searchHint = Ui.text(this,
-                L.t("开启后把联网搜索参数一并发给服务商，由它自己决定搜什么：内置搜索、Bing 或自建的索引。"
-                        + "总结聊天记录一般用不上，遇到需要核对事实、链接、时效信息的对话再开。"
-                        + "DeepSeek 这类不支持的服务商会忽略或报错，届时会自动关掉该参数并重试。"),
-                12, p.textSecondary);
-        searchHint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        searchHint.setLineSpacing(0, 1.35f);
-        modelCard.addView(searchHint);
+        modelCard.addView(searchBox);
+        refreshSearch.run();
 
         content.addView(modelCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
@@ -695,11 +798,12 @@ public class SettingsActivity extends Activity {
 
         // ================= 分段启用设置 =================
         LinearLayout segCard = Ui.card(this, p.digitBg);
-        segCard.addView(Ui.title(this, L.t("分段启用设置"), p.textPrimary));
-        Switch segSwitch = makeSwitch(L.t("启用分段总结"), prefs.segmentEnabled);
+        segCard.addView(Ui.title(this, L.t("分段策略"), p.textPrimary));
+        Switch segSwitch = makeSwitch(L.t("超过 1 MB 自动分段"), prefs.segmentEnabled);
         segCard.addView(segSwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
         TextView segRule = Ui.text(this,
-                L.t("关闭后不启用分段；但单个 json 文件大于 1 MB 时会强制分段，避免超出模型上下文。"),
+                L.t("单个对话超过 1 MB 时按下面的段数切分，默认 5 段；没超过 1 MB 就一次读完，不切段。"
+                        + "关掉这个开关则一律不分段——但正文过长时会超出模型上下文，可能直接报错。"),
                 12, p.textSecondary);
         segRule.setPadding(0, Ui.dp(this, 4), 0, 0);
         segCard.addView(segRule);
@@ -708,13 +812,13 @@ public class SettingsActivity extends Activity {
         segText.setPadding(0, Ui.dp(this, 12), 0, 0);
         segCard.addView(segText);
         SeekBar segSeek = new SeekBar(this);
-        segSeek.setMax(49); // 1~50 段
-        segSeek.setProgress(Math.min(50, Math.max(1, prefs.segments)) - 1);
+        segSeek.setMax(48); // 2~50 段
+        segSeek.setProgress(Math.min(50, Math.max(2, prefs.segments)) - 2);
         segSeek.setEnabled(prefs.segmentEnabled);
-        segText.setText(L.t("总结段数：") + (segSeek.getProgress() + 1) + L.t(" 段"));
+        segText.setText(L.t("超大文件段数：") + (segSeek.getProgress() + 2) + L.t(" 段"));
         segSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
-            prefs.segments = v + 1;
-            segText.setText(L.t("总结段数：") + prefs.segments + L.t(" 段"));
+            prefs.segments = v + 2;
+            segText.setText(L.t("超大文件段数：") + prefs.segments + L.t(" 段"));
             refreshLenHint();
         }));
         segCard.addView(segSeek, Ui.margins(0, Ui.dp(this, 8), 0, 0));
@@ -1734,6 +1838,8 @@ public class SettingsActivity extends Activity {
         prefs.key = keyEdit.getText().toString().trim();
         prefs.model = modelEdit.getText().toString().trim();
         if (appendEdit != null) prefs.appendPrompt = appendEdit.getText().toString().trim();
+        if (searchBaseEdit != null) prefs.searchBase = searchBaseEdit.getText().toString().trim();
+        if (searchKeyEdit != null) prefs.searchKey = searchKeyEdit.getText().toString().trim();
     }
 
     @Override

@@ -73,7 +73,7 @@ class Prefs {
     boolean includeProfile = false; // 提取最终分支明确提到的用户信息、偏好与计划
 
     boolean segmentEnabled = true; // 分段启用开关
-    int segments = 1;              // 段数 1~50
+    int segments = 5;              // 段数 2~50（只在文件超过 1MB 时生效，默认 5）
     int perSegChars = 600;         // 每段总结字数 100~10000
     int totalChars = 3000;         // 合并大总结总字数 1000~100000
     boolean mergeResults = true;   // 分段合并为大总结
@@ -88,7 +88,13 @@ class Prefs {
     int detail = 1;                // 0 粗略 / 1 较为细致 / 2 精确
     boolean thinkingEnabled = false; // 思考设置：开启后发送 reasoning_effort
     int thinkingLevel = 1;           // 0 low / 1 medium / 2 high
-    boolean webSearch = false;       // 总结时联网搜索（需服务商支持）
+    boolean webSearch = false;       // 总结时联网搜索
+    /** 搜索通道：0 = 走服务商内置（web_search_options）；1 = 自建搜索 API。 */
+    int searchMode = 0;
+    /** 自建搜索通道：0 = Tavily（api_key 放 body）/ 1 = 通用（Bearer + query）。 */
+    int searchKind = 0;
+    String searchBase = "";          // 自建搜索 API 地址
+    String searchKey = "";           // 自建搜索 API Key
     String appendPrompt = "";        // 追加提示词：在内置提示词后追加，不覆盖
     String convTitles = "";          // 用户自定义的对话名（JSON：key -> 标题）
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
@@ -110,7 +116,12 @@ class Prefs {
         p.extractStyle = sp.getBoolean("extractStyle", false);
         p.includeProfile = sp.getBoolean("includeProfile", false);
         p.segmentEnabled = sp.getBoolean("segmentEnabled", true);
-        p.segments = sp.getInt("segments", 1);
+        p.segments = sp.getInt("segments", 5);
+        // 2.1 起分段策略变了：超过 1MB 默认 5 段，未超过不分段。旧存档统一迁移一次。
+        if (!sp.getBoolean("segRewrite21", false)) {
+            p.segments = 5;
+            p.segmentEnabled = true;
+        }
         p.perSegChars = sp.getInt("perSegChars", 600);
         p.totalChars = sp.getInt("totalChars", 3000);
         p.mergeResults = sp.getBoolean("mergeResults", true);
@@ -126,6 +137,10 @@ class Prefs {
         p.thinkingEnabled = sp.getBoolean("thinkingEnabled", false);
         p.thinkingLevel = sp.getInt("thinkingLevel", 1);
         p.webSearch = sp.getBoolean("webSearch", false);
+        p.searchMode = sp.getInt("searchMode", 0);
+        p.searchKind = sp.getInt("searchKind", 0);
+        p.searchBase = sp.getString("searchBase", "");
+        p.searchKey = sp.getString("searchKey", "");
         p.appendPrompt = sp.getString("appendPrompt", "");
         p.convTitles = sp.getString("convTitles", "");
         p.theme = sp.getString("theme", Theme.AUTO);
@@ -173,6 +188,11 @@ class Prefs {
                 .putBoolean("thinkingEnabled", thinkingEnabled)
                 .putInt("thinkingLevel", thinkingLevel)
                 .putBoolean("webSearch", webSearch)
+                .putInt("searchMode", searchMode)
+                .putInt("searchKind", searchKind)
+                .putString("searchBase", searchBase)
+                .putString("searchKey", searchKey)
+                .putBoolean("segRewrite21", true)
                 .putString("appendPrompt", appendPrompt)
                 .putString("convTitles", convTitles)
                 .putString("theme", theme)

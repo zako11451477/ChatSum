@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private EditText fileName;
     private Button startBtn, aiBtn, stopBtn;
     private LinearLayout convProgBox;
+    private LinearLayout exportCard;
     private final ArrayList<TextView> convLabels = new ArrayList<>();
     private final ArrayList<ProgressBar> convBars = new ArrayList<>();
     private String appliedTheme;
@@ -220,7 +221,8 @@ public class MainActivity extends Activity {
         progressText.setVisibility(View.GONE);
         footerView.addView(progressText, Ui.margins(0, Ui.dp(this, 8), 0, 0));
 
-        LinearLayout exportCard = Ui.card(this, p.digitBg);
+        exportCard = Ui.card(this, p.digitBg);
+        exportCard.setVisibility(View.GONE); // 没总结完就没东西可导，先不占位
         exportCard.addView(Ui.title(this, L.t("导出总结对话 TXT（一个对话一个文件）"), p.textPrimary));
         LinearLayout exportRow = Ui.row(this);
         exportRow.setPadding(0, Ui.dp(this, 14), 0, 0);
@@ -318,6 +320,7 @@ public class MainActivity extends Activity {
                         convs.clear();
                         convs.addAll(list);
                         results.clear();
+                        exportCard.setVisibility(View.GONE);
                         adapter.notifyDataSetChanged();
                         emptyHint.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
                         uploadInfo.setText(fileNameShown + L.t(" · 共 ") + list.size() + L.t(" 个对话"));
@@ -609,6 +612,7 @@ public class MainActivity extends Activity {
         stopBtn.setText(L.t("停止总结"));
         stopBtn.setVisibility(View.VISIBLE);
         results.clear();
+        exportCard.setVisibility(View.GONE);
         bar.setVisibility(View.VISIBLE);
         bar.setMax(sel.size());
         bar.setProgress(0);
@@ -697,10 +701,16 @@ public class MainActivity extends Activity {
         convProgBox.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SummaryKeepAliveService.stop(this);
+        // 有产出才亮出导出区；一个都没成，就别让人对着空输入框发愣
+        exportCard.setVisibility(okCount > 0 ? View.VISIBLE : View.GONE);
 
         String downgrade = Summarizer.lastDowngrade;
         Summarizer.lastDowngrade = null;
-        String extra = downgrade == null ? "" : "\n" + downgrade;
+        String searchNote = Summarizer.lastSearchNote;
+        Summarizer.lastSearchNote = null;
+        String extra = "";
+        if (downgrade != null) extra += "\n" + downgrade;
+        if (searchNote != null) extra += "\n" + searchNote;
 
         if (stopped) {
             progressText.setText(L.t("已停止 · 完成 ") + okCount + L.t(" 个，已完成的分段会保留，再点开始可继续")
@@ -795,19 +805,43 @@ public class MainActivity extends Activity {
     }
 
     /** 单个对话：消息树选择 → 分段/合并总结 → 可选风格与用户信息迁移区块。 */
+    /** 搜索用的查询词：标题够用就用标题，太短就补一段正文开头，避免只搜到「对话 1」。 */
+    private String webQuery(String dname, String dialogue) {
+        String title = dname == null ? "" : dname.trim();
+        String body = dialogue == null ? "" : dialogue.replaceAll("\\s+", " ").trim();
+        if (title.length() >= 6) return title;
+        String head = body.length() > 100 ? body.substring(0, 100) : body;
+        return (title.isEmpty() ? "" : title + " ") + head;
+    }
+
     private String summarizeOne(ZipParser.Conv c, int idx, int total) throws Exception {
         final String dname = displayTitle(c);
-        boolean forceSeg = c.size > 1024 * 1024; // >1MB 强制分段
-        boolean useSeg = prefs.segmentEnabled || forceSeg;
-        int n = useSeg ? Math.max(1, Math.min(50, prefs.segments)) : 1;
+        // 分段策略：超过 1MB 强制分段（默认 5 段）；没超过就一次读完，不再硬切
+        boolean big = c.size > 1024 * 1024;
+        int n = (big && prefs.segmentEnabled) ? Math.max(2, Math.min(50, prefs.segments)) : 1;
 
-        String dialogue = ZipParser.extractDialogue(c.text, useSeg ? 2000000 : 24000,
+        String dialogue = ZipParser.extractDialogue(c.text, big ? 2000000 : 400000,
                 prefs.includeHistory);
+
+        // 安全网：不分段但正文实在太长时，硬塞进一次请求会直接爆上下文，退回自动分段
+        if (n == 1 && dialogue.length() > 150000) {
+            n = Math.min(6, Math.max(2, dialogue.length() / 50000 + 1));
+        }
 
         // 短对话自动减少段数，避免硬切导致内容重复
         if (n > 1) {
             int auto = Math.max(1, dialogue.length() / 4000 + 1);
             n = Math.min(n, auto);
+        }
+
+        // 自建搜索通道：整篇只搜一次，结果作为事实参考塞进提示词；分段阶段不重复搜
+        String webCtx = "";
+        if (prefs.webSearch && prefs.searchMode == 1) {
+            if (stopRequested) throw new StopRequested();
+            stage(L.t("联网搜索"), 0, 1);
+            setConvProgress(idx, dname + " · " + L.t("联网搜索"), 8);
+            webCtx = Summarizer.searchWeb(prefs, webQuery(dname, dialogue));
+            stage(L.t("联网搜索"), 1, 1);
         }
 
         if (n <= 1) {
@@ -817,6 +851,7 @@ public class MainActivity extends Activity {
             String payload = Summarizer.taggedRequest(L.t("对话总结"), "single", 0, 1,
                     Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
                     Summarizer.summaryTags(prefs));
+            if (!webCtx.isEmpty()) payload = webCtx + "\n\n" + payload;
             String base = Summarizer.chat(prefs, payload, retryListener);
             stage(L.t("总结"), 1, 1);
             setConvProgress(idx, dname + " · " + L.t("单段总结"), 90);
@@ -891,6 +926,7 @@ public class MainActivity extends Activity {
                 String payload = Summarizer.taggedRequest(L.t("合并总结"), "merge", 0, 1,
                         Summarizer.detailChars(prefs, prefs.totalChars), "segment_summaries", body.toString(),
                         Summarizer.mergeTags(prefs));
+                if (!webCtx.isEmpty()) payload = webCtx + "\n\n" + payload;
                 base = Summarizer.chat(prefs, payload, retryListener);
                 stage(L.t("合并大总结"), 1, 1);
                 setConvProgress(idx, dname + " · " + L.t("合并大总结"), 92);

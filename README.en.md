@@ -45,9 +45,10 @@ one TXT you paste into the first message of a new chat
 ## Features
 
 - **Reads real exports** — platform ZIPs, plain TXT/Markdown, JSON. Files that are not chat logs get rejected with a clear message.
-- **Chunked summarization** — 1 to 50 segments. Long conversations don't get truncated into a mush.
+- **Size-driven segmentation** — conversations over 1 MB are split (5 segments by default, 2–50 configurable); anything smaller is read in one pass, no splitting.
 - **Stoppable and resumable** — hit stop mid-run; the current request finishes, finished segments are kept, and restarting picks up from there.
 - **Reasoning effort and web search** — optional `reasoning_effort` (low / medium / high) and `web_search_options`. Providers that don't accept them are detected, the field is dropped, and the request retried once.
+- **Bring your own search** — if your provider has no built-in search (DeepSeek, for one), point the app at a Tavily or generic Bearer search API with your own URL and key. Results are injected as context; a failed search never aborts the summary.
 - **One TXT per conversation** — select five conversations, get five files named after them (long-press a row to rename).
 - **Continuity block** — appends a `【接着聊】` section covering characters, current scene, speaking style, and pending threads, so the persona survives the move.
 - **Speaking-style extraction** — pulls catchphrases, forms of address, and verbal tics into a separate section.
