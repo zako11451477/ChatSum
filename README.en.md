@@ -45,15 +45,30 @@ one TXT you paste into the first message of a new chat
 ## Features
 
 - **Reads real exports** — platform ZIPs, plain TXT/Markdown, JSON. Files that are not chat logs get rejected with a clear message.
-- **Size-driven segmentation** — conversations over 1 MB are split (5 segments by default, 2–50 configurable); anything smaller is read in one pass, no splitting.
+- **Size-driven segmentation** — conversations over 1 MB are split (5 segments by default, 2–100 configurable, exact number can be typed in); anything smaller is read in one pass, no splitting. Length limits can be set to unlimited.
 - **Stoppable and resumable** — hit stop mid-run; the current request finishes, finished segments are kept, and restarting picks up from there.
 - **Reasoning effort and web search** — optional `reasoning_effort` (low / medium / high) and `web_search_options`. Providers that don't accept them are detected, the field is dropped, and the request retried once.
 - **Bring your own search** — if your provider has no built-in search (DeepSeek, for one), point the app at a Tavily or generic Bearer search API with your own URL and key. Results are injected as context; a failed search never aborts the summary.
 - **One TXT per conversation** — select five conversations, get five files named after them (long-press a row to rename).
 - **Continuity block** — appends a `【接着聊】` section covering characters, current scene, speaking style, and pending threads, so the persona survives the move.
 - **Speaking-style extraction** — pulls catchphrases, forms of address, and verbal tics into a separate section.
+- **Only the offender leaves the table** — if a segment is refused or filtered, the app first asks the model to keep what it can neutrally and skip only the unreadable lines. If that still fails, the segment is split by turn and retried turn by turn; a failing turn is split again by sentence. What finally gets dropped is the one or two lines that truly cannot pass — everything else in the same segment is still summarized in full, and the skipped turns are marked in the TXT.
+- **Roleplay kept intact** — character settings, forms of address, relationships, scenes and plot progression stay as they are, instead of being flattened into "the two did some roleplay". Real-world talk in the same part is written up separately.
+- **Attachment list** — optionally appends which file or image was sent in which turn (name and type only). Export packs rarely contain the files themselves.
+- **Thinking blocks optional** — `THINK` / `<think>` reasoning is skipped by default. You can include it, with an explicit instruction to use it only for understanding intent — it is usually self-correction and inner monologue, and tends to leak "considered but never done" into the summary.
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
 - **Local-first** — files are parsed on-device. No account, no telemetry, no ads.
+
+## What's new in v2.15
+
+| Change | Detail |
+| --- | --- |
+| Sentence-level salvage | Refused segments are retried by turn, then by sentence groups; only the lines that truly fail are dropped |
+| Up to 100 parts | Slider 2–100 plus a numeric field for an exact value |
+| Unlimited length | Per-part and total length can be set to unlimited, or typed exactly — no more 10k / 100k ceilings |
+| Roleplay preserved | Plot, setting and relationships are kept instead of abstracted away |
+| Thinking optional | `THINK` / `<think>` off by default, can be included with usage constraints |
+| Attachment list | Files and images sent to the AI, with turn number and type |
 
 ## Quick start
 

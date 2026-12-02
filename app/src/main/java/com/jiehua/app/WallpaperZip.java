@@ -23,6 +23,11 @@ class WallpaperZip {
     static final long MAX_ENTRY = 12L * 1024 * 1024; // 单张 12MB
     static final long MAX_TOTAL = 60L * 1024 * 1024; // 解压总量 60MB
 
+    /** 最近一次导入被跳过的图片数（单张超大 / 写入超限）。 */
+    static int lastSkipped = 0;
+    /** 最近一次导入是否撞到条目数或总量上限，后面的图没能导入。 */
+    static boolean lastCapped = false;
+
     static File dir(Context c) {
         return new File(new File(c.getFilesDir(), "wall"), "pkg");
     }
@@ -38,6 +43,8 @@ class WallpaperZip {
     static List<File> importZip(Context c, Uri uri) throws IOException {
         File dir = dir(c);
         clearDir(dir);
+        lastSkipped = 0;
+        lastCapped = false;
         if (!dir.exists() && !dir.mkdirs()) throw new IOException(L.t("无法创建壁纸目录"));
 
         List<File> raw = new ArrayList<>();
@@ -52,7 +59,10 @@ class WallpaperZip {
             ZipEntry e;
             while (!full && (e = zin.getNextEntry()) != null) {
                 if (e.isDirectory()) continue;
-                if (++seen > MAX_ENTRIES) break;
+                if (++seen > MAX_ENTRIES) {
+                    lastCapped = true;
+                    break;
+                }
 
                 String name = e.getName();
                 String base = name.substring(name.lastIndexOf('/') + 1);
@@ -60,7 +70,10 @@ class WallpaperZip {
                 if (name.startsWith("__MACOSX")) continue;
                 String ext = extOf(base);
                 if (ext == null) continue;                // 非图片直接跳过
-                if (e.getSize() > MAX_ENTRY) continue;    // 已知大文件不解
+                if (e.getSize() > MAX_ENTRY) {            // 已知大文件不解
+                    lastSkipped++;
+                    continue;
+                }
 
                 File dest = new File(dir, String.format("raw_%03d", raw.size() + 1) + ext);
                 long written = 0;
@@ -75,6 +88,7 @@ class WallpaperZip {
                         if (written > MAX_ENTRY || total > MAX_TOTAL) {
                             ok = false;
                             full = total > MAX_TOTAL;
+                            if (full) lastCapped = true;
                             break;
                         }
                         fos.write(buf, 0, n);
@@ -84,6 +98,7 @@ class WallpaperZip {
                 }
                 if (!ok || written == 0) {
                     dest.delete();
+                    if (!ok && !full) lastSkipped++;
                 } else {
                     raw.add(dest);
                     names.add(name);

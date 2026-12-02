@@ -166,7 +166,7 @@ public class SettingsActivity extends Activity {
                 this::pickCustomWallpaper));
         lookCard.addView(divider());
         lookCard.addView(actionRow(L.t("导入壁纸包"),
-                L.t("选择 ZIP 文件，一次导入多张"),
+                L.t("选择 ZIP 文件，最多 40 张、单张 12 MB"),
                 this::pickWallpaperZip));
         final java.io.File[] pkg = pkgFiles();
         if (pkg.length > 0) {
@@ -636,6 +636,56 @@ public class SettingsActivity extends Activity {
         });
         content.addView(contCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
+        // ================= 总结内容与附件 =================
+        LinearLayout extraCard = Ui.card(this, p.digitBg);
+        extraCard.addView(Ui.title(this, L.t("总结内容与附件"), p.textPrimary));
+
+        Switch roleplaySwitch = makeSwitch(L.t("保留角色扮演情节"), prefs.roleplay);
+        roleplaySwitch.setOnCheckedChangeListener((b, checked) -> prefs.roleplay = checked);
+        extraCard.addView(roleplaySwitch, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+        TextView roleplayHint = Ui.text(this,
+                L.t("剧情里的设定、称谓、关系、场景和推进照原样保留，不会压缩成「两人进行了一场角色扮演」；"
+                        + "同一段里既有剧情又有现实讨论时，会分开写清楚。"),
+                12, p.textSecondary);
+        roleplayHint.setPadding(0, 0, 0, Ui.dp(this, 6));
+        roleplayHint.setLineSpacing(0, 1.3f);
+        extraCard.addView(roleplayHint);
+
+        Switch thinkSumSwitch = makeSwitch(L.t("总结思考过程（不推荐）"), prefs.summarizeThink);
+        thinkSumSwitch.setOnCheckedChangeListener((b, checked) -> {
+            if (!checked) {
+                prefs.summarizeThink = false;
+                return;
+            }
+            Dlg.confirm(this, L.t("把思考内容也交给总结模型？"),
+                    L.t("思考内容大多是模型的自我纠错、反复权衡和内心戏，不是它对你说的话。\n\n"
+                            + "开启后有两个代价：一是容易把「想过但没做」的事写进结论，"
+                            + "二是输入变长，速度更慢、费用更高。除非你确实需要还原推理过程，否则不建议开。"),
+                    L.t("仍然开启"), () -> prefs.summarizeThink = true,
+                    () -> thinkSumSwitch.setChecked(false));
+        });
+        extraCard.addView(thinkSumSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        TextView thinkSumHint = Ui.text(this,
+                L.t("开启后会解析导出文件里的思考片段（THINK / <think> 块），"
+                        + "并要求模型只用它理解意图，不复述、不当台词、不当事实。"),
+                12, p.textSecondary);
+        thinkSumHint.setPadding(0, 0, 0, Ui.dp(this, 6));
+        thinkSumHint.setLineSpacing(0, 1.3f);
+        extraCard.addView(thinkSumHint);
+
+        Switch attSwitch = makeSwitch(L.t("附上「发给 AI 的文件」清单"), prefs.exportAttachments);
+        attSwitch.setOnCheckedChangeListener((b, checked) -> prefs.exportAttachments = checked);
+        extraCard.addView(attSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
+        TextView attHint = Ui.text(this,
+                L.t("在导出的 TXT 末尾列出第几轮发了哪个文件或图片（只有名称与类型）。"
+                        + "导出包里一般不含文件本身，这份清单用来核对资料、找回文件名。"),
+                12, p.textSecondary);
+        attHint.setPadding(0, 0, 0, 0);
+        attHint.setLineSpacing(0, 1.3f);
+        extraCard.addView(attHint);
+
+        content.addView(extraCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
         // ================= 运行与稳定性 =================
         LinearLayout runCard = Ui.card(this, p.digitBg);
         runCard.addView(Ui.title(this, L.t("运行与稳定性"), p.textPrimary));
@@ -806,25 +856,55 @@ public class SettingsActivity extends Activity {
                         + "关掉这个开关则一律不分段——但正文过长时会超出模型上下文，可能直接报错。"),
                 12, p.textSecondary);
         segRule.setPadding(0, Ui.dp(this, 4), 0, 0);
+        segRule.setLineSpacing(0, 1.3f);
         segCard.addView(segRule);
 
         final TextView segText = Ui.text(this, "", 14, p.primary);
         segText.setPadding(0, Ui.dp(this, 12), 0, 0);
         segCard.addView(segText);
         SeekBar segSeek = new SeekBar(this);
-        segSeek.setMax(48); // 2~50 段
-        segSeek.setProgress(Math.min(50, Math.max(2, prefs.segments)) - 2);
+        segSeek.setMax(98); // 2~100 段
+        segSeek.setProgress(Math.min(100, Math.max(2, prefs.segments)) - 2);
         segSeek.setEnabled(prefs.segmentEnabled);
         segText.setText(L.t("超大文件段数：") + (segSeek.getProgress() + 2) + L.t(" 段"));
+        final TextView segCost = Ui.text(this, "", 12, p.textSecondary);
+        segCost.setPadding(0, Ui.dp(this, 4), 0, 0);
+        segCost.setText(L.f("%d 段意味着至少 %d 次请求，段数越多越慢、越贵。",
+                prefs.segments, prefs.segments + 1));
+        segCard.addView(segCost);
         segSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
             prefs.segments = v + 2;
             segText.setText(L.t("超大文件段数：") + prefs.segments + L.t(" 段"));
+            segCost.setText(L.f("%d 段意味着至少 %d 次请求，段数越多越慢、越贵。",
+                    prefs.segments, prefs.segments + 1));
             refreshLenHint();
         }));
         segCard.addView(segSeek, Ui.margins(0, Ui.dp(this, 8), 0, 0));
+
+
+        // 滑块只能粗调，精确值直接敲：2~100
+        LinearLayout segNumRow = Ui.row(this);
+        segNumRow.setPadding(0, Ui.dp(this, 6), 0, 0);
+        segNumRow.addView(Ui.text(this, L.t("精确段数"), 13, p.textSecondary),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        final EditText segInput = Ui.input(this, L.t("段数"), p.funcBg, p.textPrimary, p.textSecondary);
+        segInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        segInput.setGravity(Gravity.CENTER);
+        segInput.setText(String.valueOf(prefs.segments));
+        segInput.setEnabled(prefs.segmentEnabled);
+        segNumRow.addView(segInput, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 44)));
+        segCard.addView(segNumRow);
+        bindNumberInput(segInput, 2, 100, v -> {
+            prefs.segments = v;
+            segSeek.setProgress(v - 2);
+            segText.setText(L.t("超大文件段数：") + v + L.t(" 段"));
+            segCost.setText(L.f("%d 段意味着至少 %d 次请求，段数越多越慢、越贵。", v, v + 1));
+            refreshLenHint();
+        });
         segSwitch.setOnCheckedChangeListener((b, checked) -> {
             prefs.segmentEnabled = checked;
             segSeek.setEnabled(checked);
+            segInput.setEnabled(checked);
             refreshLenHint();
         });
         content.addView(segCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
@@ -832,43 +912,123 @@ public class SettingsActivity extends Activity {
         // ================= 总结对话字数设置 =================
         LinearLayout lenCard = Ui.card(this, p.digitBg);
         lenCard.addView(Ui.title(this, L.t("总结对话字数设置"), p.textPrimary));
-
-        final TextView perSegText = Ui.text(this, "", 14, p.primary);
-        perSegText.setPadding(0, Ui.dp(this, 12), 0, 0);
-        lenCard.addView(perSegText);
-        SeekBar perSegSeek = new SeekBar(this);
-        perSegSeek.setMax(99); // 100~10000，步进 100
-        perSegSeek.setProgress(Math.min(99, Math.max(0, prefs.perSegChars / 100 - 1)));
-        perSegText.setText(L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
-        perSegSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
-            prefs.perSegChars = (v + 1) * 100;
-            perSegText.setText(L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
-            refreshLenHint();
-        }));
-        lenCard.addView(perSegSeek, Ui.margins(0, Ui.dp(this, 4), 0, 0));
-
-        final TextView totalText = Ui.text(this, "", 14, p.primary);
-        totalText.setPadding(0, Ui.dp(this, 12), 0, 0);
-        lenCard.addView(totalText);
-        SeekBar totalSeek = new SeekBar(this);
-        totalSeek.setMax(99); // 1000~100000，步进 1000
-        totalSeek.setProgress(Math.min(99, Math.max(0, prefs.totalChars / 1000 - 1)));
-        totalText.setText(L.t("最后总结总字数：约 ") + prefs.totalChars + L.t(" 字（用于合并大总结）"));
-        totalSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
-            prefs.totalChars = (v + 1) * 1000;
-            totalText.setText(L.t("最后总结总字数：约 ") + prefs.totalChars + L.t(" 字（用于合并大总结）"));
-        }));
-        lenCard.addView(totalSeek, Ui.margins(0, Ui.dp(this, 4), 0, 0));
-        TextView lenNote = Ui.text(this, L.t("字数要求通过 <output_length> 标签发给模型，为软约束，模型会尽量遵守。"),
+        TextView lenTop = Ui.text(this,
+                L.t("滑不动的值可以直接输入；每一项都可以设成「不限制」，交给模型按内容决定长度。"),
                 12, p.textSecondary);
-        lenNote.setPadding(0, Ui.dp(this, 8), 0, 0);
+        lenTop.setPadding(0, Ui.dp(this, 8), 0, 0);
+        lenTop.setLineSpacing(0, 1.3f);
+        lenCard.addView(lenTop);
+
+        // —— 每段字数 ——
+        final TextView perSegText = Ui.text(this, "", 14, p.primary);
+        perSegText.setPadding(0, Ui.dp(this, 16), 0, 0);
+        lenCard.addView(perSegText);
+        LinearLayout perRow = Ui.row(this);
+        SeekBar perSegSeek = new SeekBar(this);
+        perSegSeek.setMax(199); // 100~20000，步进 100
+        perSegSeek.setProgress(Math.min(199, Math.max(0, prefs.perSegChars / 100 - 1)));
+        perRow.addView(perSegSeek, new LinearLayout.LayoutParams(0, -2, 1f));
+        final EditText perSegInput = Ui.input(this, L.t("字数"), p.funcBg, p.textPrimary, p.textSecondary);
+        perSegInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        perSegInput.setGravity(Gravity.CENTER);
+        final Switch perSegUnlimited = makeSwitch(L.t("不限制"), prefs.perSegChars <= 0);
+        lenCard.addView(perRow);
+        LinearLayout perNumRow = Ui.row(this);
+        perNumRow.setPadding(0, Ui.dp(this, 2), 0, 0);
+        perNumRow.addView(perSegInput, new LinearLayout.LayoutParams(Ui.dp(this, 110), Ui.dp(this, 44)));
+        perNumRow.addView(perSegUnlimited, new LinearLayout.LayoutParams(0, -2, 1f));
+        lenCard.addView(perNumRow);
+
+        // —— 总字数 ——
+        final TextView totalText = Ui.text(this, "", 14, p.primary);
+        totalText.setPadding(0, Ui.dp(this, 18), 0, 0);
+        lenCard.addView(totalText);
+        LinearLayout totalRow = Ui.row(this);
+        SeekBar totalSeek = new SeekBar(this);
+        totalSeek.setMax(199); // 1000~200000，步进 1000
+        totalSeek.setProgress(Math.min(199, Math.max(0, prefs.totalChars / 1000 - 1)));
+        totalRow.addView(totalSeek, new LinearLayout.LayoutParams(0, -2, 1f));
+        lenCard.addView(totalRow);
+        final EditText totalInput = Ui.input(this, L.t("字数"), p.funcBg, p.textPrimary, p.textSecondary);
+        totalInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        totalInput.setGravity(Gravity.CENTER);
+        final Switch totalUnlimited = makeSwitch(L.t("不限制"), prefs.totalChars <= 0);
+        LinearLayout totalNumRow = Ui.row(this);
+        totalNumRow.setPadding(0, Ui.dp(this, 2), 0, 0);
+        totalNumRow.addView(totalInput, new LinearLayout.LayoutParams(Ui.dp(this, 110), Ui.dp(this, 44)));
+        totalNumRow.addView(totalUnlimited, new LinearLayout.LayoutParams(0, -2, 1f));
+        lenCard.addView(totalNumRow);
+
+        // 统一刷新：数值、滑块、输入框、「不限制」三者的显示保持一致
+        // syncing 用来吃掉「程序回写滑块」触发的那次回调，否则精确值会被四舍五入到百位
+        final boolean[] syncing = {false};
+        final Runnable refreshLenUi = () -> {
+            syncing[0] = true;
+            boolean perUnlimited = prefs.perSegChars <= 0;
+            boolean totalUnlimitedOn = prefs.totalChars <= 0;
+            perSegText.setText(perUnlimited
+                    ? L.t("每一段总结字数：不限制")
+                    : L.t("每一段总结字数：约 ") + prefs.perSegChars + L.t(" 字"));
+            totalText.setText(totalUnlimitedOn
+                    ? L.t("最后总结总字数：不限制")
+                    : L.t("最后总结总字数：约 ") + prefs.totalChars + L.t(" 字（用于合并大总结）"));
+            perSegSeek.setEnabled(!perUnlimited);
+            perSegInput.setEnabled(!perUnlimited);
+            totalSeek.setEnabled(!totalUnlimitedOn);
+            totalInput.setEnabled(!totalUnlimitedOn);
+            if (!perUnlimited) {
+                perSegSeek.setProgress(Math.min(199, Math.max(0, prefs.perSegChars / 100 - 1)));
+                perSegInput.setText(String.valueOf(prefs.perSegChars));
+            } else {
+                perSegInput.setText("");
+            }
+            if (!totalUnlimitedOn) {
+                totalSeek.setProgress(Math.min(199, Math.max(0, prefs.totalChars / 1000 - 1)));
+                totalInput.setText(String.valueOf(prefs.totalChars));
+            } else {
+                totalInput.setText("");
+            }
+            syncing[0] = false;
+            refreshLenHint();
+        };
+        perSegSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
+            if (syncing[0]) return;
+            prefs.perSegChars = (v + 1) * 100;
+            refreshLenUi.run();
+        }));
+        totalSeek.setOnSeekBarChangeListener(simpleSeek(v -> {
+            if (syncing[0]) return;
+            prefs.totalChars = (v + 1) * 1000;
+            refreshLenUi.run();
+        }));
+        bindNumberInput(perSegInput, 100, 1000000, v -> {
+            prefs.perSegChars = v;
+            refreshLenUi.run();
+        });
+        bindNumberInput(totalInput, 200, 1000000, v -> {
+            prefs.totalChars = v;
+            refreshLenUi.run();
+        });
+        perSegUnlimited.setOnCheckedChangeListener((b, checked) -> {
+            prefs.perSegChars = checked ? 0 : 600;
+            refreshLenUi.run();
+        });
+        totalUnlimited.setOnCheckedChangeListener((b, checked) -> {
+            prefs.totalChars = checked ? 0 : 3000;
+            refreshLenUi.run();
+        });
+        TextView lenNote = Ui.text(this, L.t("字数要求通过 <output_length> 标签发给模型，为软约束，模型会尽量遵守；"
+                        + "设为不限制时会明确要求「按内容需要写，不注水也不硬压」。"),
+                12, p.textSecondary);
+        lenNote.setPadding(0, Ui.dp(this, 10), 0, 0);
+        lenNote.setLineSpacing(0, 1.3f);
         lenCard.addView(lenNote);
 
         lenRecommend = Ui.text(this, "", 12, p.primary);
         lenRecommend.setPadding(0, Ui.dp(this, 6), 0, 0);
         lenRecommend.setLineSpacing(0, 1.35f);
         lenCard.addView(lenRecommend);
-        refreshLenHint();
+        refreshLenUi.run();
 
         content.addView(lenCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
 
@@ -1135,7 +1295,12 @@ public class SettingsActivity extends Activity {
     /** 字数推荐：段数 × 每段字数 × 1.75，只作参考。 */
     private void refreshLenHint() {
         if (lenRecommend == null) return;
-        int seg = prefs.segmentEnabled ? Math.max(1, Math.min(50, prefs.segments)) : 1;
+        int seg = prefs.segmentEnabled ? Math.max(1, Math.min(100, prefs.segments)) : 1;
+        if (prefs.perSegChars <= 0) {
+            lenRecommend.setText(L.t("已设为不限制字数：模型按内容需要写，长对话可能明显变长，"
+                    + "输出费用与耗时也会相应增加。"));
+            return;
+        }
         long rec = Math.round(seg * (double) prefs.perSegChars * 1.75);
         lenRecommend.setText(L.f("推荐总字数约 %d 字（%d 段 × %d 字 × 1.75），仅作参考，不是必须。",
                 rec, seg, prefs.perSegChars));
@@ -1297,8 +1462,24 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    /** 解压放到后台线程，压缩包可能有几十 MB。 */
+    /**
+     * 导入新包会先清空上一次解出来的图片，这一步不可撤销，所以先问一句。
+     * 没导入过就直接进。
+     */
     private void importWallpaperZip(final Uri uri) {
+        final java.io.File[] old = pkgFiles();
+        if (old.length > 0) {
+            Dlg.confirm(this, L.t("替换已导入的壁纸包？"),
+                    L.f("当前已导入 %d 张。导入新包会先删掉它们，只保留新包里的图片（ZIP 文件本身不受影响）。",
+                            old.length),
+                    L.t("继续导入"), () -> doImportZip(uri));
+            return;
+        }
+        doImportZip(uri);
+    }
+
+    /** 解压放到后台线程，压缩包可能有几十 MB。 */
+    private void doImportZip(final Uri uri) {
         toast(L.t("正在解压壁纸包…"));
         new Thread(() -> {
             String err = null;
@@ -1311,6 +1492,8 @@ public class SettingsActivity extends Activity {
             }
             final String ferr = err;
             final java.io.File[] ffiles = files;
+            final int skipped = WallpaperZip.lastSkipped;
+            final boolean capped = WallpaperZip.lastCapped;
             runOnUiThread(() -> {
                 if (ferr != null) {
                     toast(L.t("导入失败：") + ferr);
@@ -1319,6 +1502,14 @@ public class SettingsActivity extends Activity {
                 if (ffiles.length == 0) {
                     toast(L.t("这个 ZIP 里没有找到 JPG / PNG / WebP 图片"));
                     return;
+                }
+                // 有图被跳过时说明原因，别让人以为导入少了是 Bug
+                if (capped) {
+                    toast(L.f("已导入 %d 张；其余图片超出 40 张或 60 MB 上限，未导入", ffiles.length));
+                } else if (skipped > 0) {
+                    toast(L.f("已导入 %d 张，跳过 %d 张超过 12 MB 的图片", ffiles.length, skipped));
+                } else {
+                    toast(L.f("已导入 %d 张壁纸", ffiles.length));
                 }
                 showPkgPicker(ffiles);
             });
@@ -1367,28 +1558,53 @@ public class SettingsActivity extends Activity {
             prefs.wallpaper = 1;
             prefs.save(this);
             toast(L.t("已应用壁纸"));
-            if (isLandscapeImage(dest) && isPortraitScreen()) {
-                Dlg.alert(this, L.t("这是一张横向壁纸"),
-                        L.t("当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n"
-                                + "推荐换一张竖图，或者横屏使用本应用。"),
-                        this::recreate);
-            } else {
-                recreate();
-            }
+            showWallHintOrReload(dest);
         } catch (Exception e) {
             toast(L.t("应用失败：") + e.getMessage());
         }
     }
 
-    private boolean isLandscapeImage(java.io.File f) {
-        try {
-            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
-            return o.outWidth > 0 && o.outHeight > 0 && o.outWidth > o.outHeight;
-        } catch (Exception e) {
-            return false;
+    /** 先看尺寸提示，没有提示再刷新界面。 */
+    private void showWallHintOrReload(java.io.File f) {
+        String[] hint = wallHint(f);
+        if (hint != null) {
+            Dlg.alert(this, hint[0], hint[1], this::recreate);
+        } else {
+            recreate();
         }
+    }
+
+    /**
+     * 壁纸尺寸提示：横图配竖屏、竖图配横屏、极端比例、分辨率过低各给一句。
+     * 没有明显问题返回 null，不打扰用户。
+     */
+    private String[] wallHint(java.io.File f) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        int w = o.outWidth;
+        int h = o.outHeight;
+        if (w <= 0 || h <= 0) return null;
+        float ratio = w / (float) h;
+        if (isPortraitScreen() && ratio > 1.05f) {
+            return new String[]{L.t("这是一张横向壁纸"),
+                    L.t("当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n"
+                            + "推荐换一张竖图，或者横屏使用本应用。")};
+        }
+        if (!isPortraitScreen() && ratio < 0.95f) {
+            return new String[]{L.t("这是一张竖向壁纸"),
+                    L.t("当前是横屏，竖向图会被裁掉上下，可能影响显示效果。\n\n"
+                            + "推荐换一张横图，或者竖屏使用本应用。")};
+        }
+        if (ratio > 2.2f || ratio < 0.45f) {
+            return new String[]{L.t("这张图比例很极端"),
+                    L.f("图片尺寸 %d×%d，铺满屏幕会裁掉大部分画面。\n\n建议换一张接近手机屏幕比例的图。", w, h)};
+        }
+        if (Math.min(w, h) < 720) {
+            return new String[]{L.t("这张图分辨率偏低"),
+                    L.f("图片只有 %d×%d，放大到全屏可能发虚。\n\n建议换一张长边 1080 以上的图。", w, h)};
+        }
+        return null;
     }
 
     private boolean isPortraitScreen() {
@@ -1764,6 +1980,46 @@ public class SettingsActivity extends Activity {
         void onProgress(int v);
     }
 
+    private interface IntCallback {
+        void onValue(int v);
+    }
+
+    /**
+     * 数字输入框：失焦或按完成键时再提交，避免边打字边把中间值写进设置。
+     * 超出范围的值会被夹到最近的有效值，并回写到输入框。
+     */
+    private void bindNumberInput(final EditText e, final int min, final int max, final IntCallback cb) {
+        final String[] last = {e.getText().toString().trim()};
+        e.setOnEditorActionListener((v, actionId, event) -> {
+            applyNumber(e, min, max, cb, last);
+            return false;
+        });
+        e.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) applyNumber(e, min, max, cb, last);
+        });
+    }
+
+    private void applyNumber(EditText e, int min, int max, IntCallback cb, String[] last) {
+        String raw = e.getText().toString().trim();
+        // 清空后离开：恢复上一次的有效值，而不是悄悄写成最小值
+        if (raw.isEmpty()) {
+            e.setText(last[0]);
+            return;
+        }
+        int v;
+        try {
+            v = Integer.parseInt(raw);
+        } catch (Exception ex) {
+            v = min;
+        }
+        v = Math.max(min, Math.min(max, v));
+        String text = String.valueOf(v);
+        e.setText(text);
+        last[0] = text;
+        if (e.hasFocus()) e.clearFocus();
+        cb.onValue(v);
+    }
+
     private SeekBar.OnSeekBarChangeListener simpleSeek(SeekCallback cb) {
         return new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -1922,14 +2178,23 @@ public class SettingsActivity extends Activity {
             byte[] buf = new byte[16384];
             int n;
             long total = 0;
+            boolean over = false;
             while ((n = in.read(buf)) != -1) {
                 total += n;
-                if (total > 40L * 1024 * 1024) break; // 40MB 上限，足够任何手机壁纸
+                if (total > 40L * 1024 * 1024) {
+                    over = true;   // 超限就整张拒绝，别把半张图当壁纸用
+                    break;
+                }
                 out.write(buf, 0, n);
             }
             out.flush();
             out.close();
             out = null;
+            if (over) {
+                dest.delete();
+                toast(L.t("这张图超过 40 MB，请先压缩到 10 MB 以内再选"));
+                return;
+            }
 
             java.io.File[] olds = dir.listFiles();
             if (olds != null) {
@@ -1953,14 +2218,7 @@ public class SettingsActivity extends Activity {
             prefs.wallpaper = 1;
             prefs.save(this);
             toast(L.t("已应用自定义壁纸"));
-            if (probe.outWidth > probe.outHeight && isPortraitScreen()) {
-                Dlg.alert(this, L.t("这是一张横向壁纸"),
-                        L.t("当前是竖屏，横向图会被裁掉两边，可能影响显示效果。\n\n"
-                                + "推荐换一张竖图，或者横屏使用本应用。"),
-                        this::recreate);
-            } else {
-                recreate();
-            }
+            showWallHintOrReload(dest);
         } catch (Exception e) {
             toast(L.t("设置失败：") + e.getMessage());
         } finally {

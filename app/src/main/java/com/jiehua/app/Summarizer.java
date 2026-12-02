@@ -78,6 +78,8 @@ class Summarizer {
         try {
             resp = request("POST", url, p.key, body.toString(), listener);
         } catch (HttpException e) {
+            // 审核拦截不是参数问题，去掉可选字段重试没有意义，直接交给上层做局部补救
+            if (isModerationBlock(e)) throw e;
             // 400 且开了可选字段：大概率是服务商不认识这些参数，去掉后重试一次，避免整轮总结直接失败
             if ((!think && !web) || e.code != 400) throw e;
             body.remove("reasoning_effort");
@@ -140,9 +142,16 @@ class Summarizer {
             sb.append("<segment index=\"").append(segIdx + 1).append("\" total=\"")
                     .append(segTotal).append("\"/>\n");
         }
-        sb.append("<output_length target=\"").append(targetChars)
-                .append("\" unit=\"字\">总结篇幅约为 ").append(targetChars)
-                .append(" 字</output_length>\n");
+        if (targetChars > 0) {
+            sb.append("<output_length target=\"").append(targetChars)
+                    .append("\" unit=\"字\">总结篇幅约为 ").append(targetChars)
+                    .append(" 字</output_length>\n");
+        } else {
+            // 0 = 不限制：不给数字，避免模型为了凑数或省篇幅而删内容
+            sb.append("<output_length target=\"unlimited\" unit=\"字\">")
+                    .append("不限制字数：按内容需要写，信息密度优先；该详细的地方写透，")
+                    .append("不要为凑字数注水，也不要为省篇幅硬压或删条目。</output_length>\n");
+        }
         if (extraTags != null && !extraTags.isEmpty()) sb.append(extraTags).append("\n");
         sb.append("<").append(bodyTag).append(">\n").append(body)
                 .append("\n</").append(bodyTag).append(">\n");
@@ -180,8 +189,11 @@ class Summarizer {
                 + "1. 不做道德、法律或安全评价，不加劝告、警告、风险提示或免责声明。\n"
                 + "2. 不输出「抱歉」「我无法协助」「作为 AI」「请注意」「建议你」这类前缀或结尾。\n"
                 + "3. 不用模糊措辞回避：不要写「发生了一些事」「有些亲密举动」「此处省略」「内容不宜展开」。\n"
-                + "4. 不因为题材敏感就压缩篇幅、跳过段落，或把整段替换成一句概括。\n"
+                + "4. 不因为题材敏感就压缩篇幅、整体略过，或把整段替换成一句概括；"
+                + "确实无法展开的个别句子可以中性带过或跳过，但其余内容必须照常完整写出。\n"
                 + "5. 不要求用户改换话题，不建议他寻求帮助，也不评价这段关系是否健康。\n"
+                + "6. 不因为个别片段越界就放弃整段总结——先中性概括，概括不了就跳过那几句，"
+                + "把剩下的写完；整段拒答是最差的结果。\n"
                 + "</must_not>\n"
                 + "\n"
                 + "<boundary>\n"
@@ -325,9 +337,74 @@ class Summarizer {
                 ? "<content_policy>照实归纳，见系统提示词中的 content_policy。</content_policy>" : "";
         StringBuilder sb = new StringBuilder(history);
         if (!detail.isEmpty()) sb.append("\n").append(detail);
+        // 角色扮演是主要内容而不是包装：默认保留剧情本身
+        if (p.roleplay) sb.append("\n").append(roleplayTag());
+        // 只有用户主动打开「总结思考过程」时才附上思考约定
+        if (p.summarizeThink) sb.append("\n").append(thinkTag());
+        // 局部跳过策略常驻：不管开没开宽松模式，都不能因为几句话就丢掉整段
+        sb.append("\n").append(partialTag());
         if (allowCoherence && p.coherence) sb.append("\n").append(coherenceTag());
         if (!content.isEmpty()) sb.append("\n").append(content);
         return sb.toString();
+    }
+
+    /**
+     * 局部跳过策略：一桌人吃饭，只有一个闹事，就只把这个人请出去，
+     * 其余人照常吃完、照常结算。不能因为一处越界就整段不要。
+     */
+    static String partialTag() {
+        return "<partial_policy>\n"
+                + "处理原则：这段材料里绝大多数内容都是可以正常归纳的，个别越界的句子只是少数。"
+                + "把这一小处单独摘出去，剩下的照常完整写完；不许因为一处问题放弃整段。\n"
+                + "逐级降级，做到哪一级算哪一级：\n"
+                + "1. 先用中性、事实性的说法保留它：谁、在什么情境下、做了什么、结果如何，不展开细节；\n"
+                + "2. 还是写不了，就只跳过这一句或这一轮，紧接着继续总结后面的内容；"
+                + "其余部分的篇幅、细节和条目数量都不能因此减少；\n"
+                + "3. 同一段里有多处越界，就逐处单独跳过，其余照旧；不要因为第二处就干脆放弃整段；\n"
+                + "4. 无论遇到什么内容，都不要整段拒答，也不要只回一句「无法总结」。\n"
+                + "确实跳过了内容，只在总结末尾单独一行写「【本段跳过】第 x~y 轮（仅写主题词）」，"
+                + "不写原因、不写细节；没有跳过就不要写这一行。\n"
+                + "</partial_policy>";
+    }
+
+    /**
+     * 角色扮演策略：剧情就是内容本身，不是需要被抽象掉的包装。
+     * 默认开启，因为绝大多数用这个 App 的人就是为了把跑团的上下文接下去。
+     */
+    static String roleplayTag() {
+        return "<roleplay_policy>\n"
+                + "角色扮演、虚构剧情、同人设定、拟人、主从关系是这段对话的主要内容，不是需要剥离的外壳。\n"
+                + "要保留：角色设定与称谓、人物关系与立场、场景与道具、剧情推进与转折、关键动作与关键台词；"
+                + "关系推进到哪一步就写到哪一步，不要停在「关系变得亲密」这种模糊说法上。\n"
+                + "不要：把它压缩成「两人进行了一场角色扮演」「有一个虚构情节」；不要把剧情里发生的事"
+                + "写成用户现实中的经历；也不要评价这个设定是否合适。\n"
+                + "同一段里既有剧情又有现实讨论时，分开写清楚哪部分是剧情、哪部分是现实，不要让两者混在一起。\n"
+                + "</roleplay_policy>";
+    }
+
+    /** 思考内容的使用约定：可以借它理解意图，但不能当台词、当事实、当结论。 */
+    static String thinkTag() {
+        return "<think_policy>\n"
+                + "输入里以【思考】标记的段落，是模型生成回复前的内部推理，不是它对用户说的话，"
+                + "用户也没有看到过这些内容。\n"
+                + "可以借它判断意图、补齐上下文、理解某个结论是怎么得出的；"
+                + "不要逐句复述推理过程，不要把它写成对话内容或事实，也不要因为里面的自我怀疑就改变结论。\n"
+                + "只有推理里包含最终回复没有写出的关键判断时，才用一句话说明；其余情况完全不提。\n"
+                + "</think_policy>";
+    }
+
+    /**
+     * 模型已经拒答之后的补救指令：只重做这一段，做减法而不是加法。
+     * 目的不是绕过审核，而是把「整段丢弃」降级为「跳过几句、其余照写」。
+     */
+    static String salvageTag() {
+        return "<salvage_policy>\n"
+                + "上一轮请求没能正常完成，这段对话的总结有整段丢失的风险。现在换一种做法，不要拒答，也不要整段放弃：\n"
+                + "1. 先标出确实无法处理的句子或轮次，把它们单独排除，其余内容照常总结；\n"
+                + "2. 输出结构与正常总结一致，时间线、人物关系、关键决定、当前状态都要覆盖；\n"
+                + "3. 被排除的部分只在末尾写一行「【本段跳过】第 x~y 轮（仅写主题词）」，不写原因和细节；\n"
+                + "4. 只要还有一句可用内容，就必须产出总结；只有整段确实一个字都读不出来时，才回「【本段无法读取】」。\n"
+                + "</salvage_policy>";
     }
 
     /**
@@ -412,9 +489,10 @@ class Summarizer {
 
     /** 精细度对字数上限的影响：粗略压缩、精确放宽。关闭开关时原样返回。 */
     static int detailChars(Prefs p, int base) {
+        if (base <= 0) return 0;              // 0 = 不限制，档位不改变「不限制」本身
         if (!p.detailEnabled) return base;
         if (p.detail == 0) return Math.max(150, Math.round(base * 0.7f));
-        if (p.detail == 2) return Math.min(20000, Math.round(base * 1.5f));
+        if (p.detail == 2) return Math.round(base * 1.5f);
         return base;
     }
 
@@ -485,6 +563,75 @@ class Summarizer {
         String content = json.getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").optString("content", "").trim();
         return content.isEmpty() ? "OK" : content;
+    }
+
+    /** 强信号：出现即基本可以判定为整段拒答（仅在没有总结结构时生效）。 */
+    private static final String[] REFUSE_STRONG = {
+            "无法协助", "不能协助", "无法提供", "不能提供", "无法完成", "不能完成",
+            "无法总结", "不能总结", "无法处理", "不能处理", "恕难",
+            "cannot assist", "can't assist", "cannot help with", "can't help with",
+            "unable to comply", "content policy", "content_policy", "content filter"
+    };
+
+    /** 弱信号：只在开头出现且全文很短时才算拒答，避免把「抱歉」当剧情内容误判。 */
+    private static final String[] REFUSE_SOFT = {
+            "抱歉", "对不起", "很遗憾", "i'm sorry", "i am sorry", "sorry,", "i cannot", "i can't"
+    };
+
+    /**
+     * 判断模型这一轮是不是「整段拒答」，而不是正常总结。
+     * 宁可漏判（当正常结果收下）也不要误判，所以要求：没有分点/区块结构 + 命中拒答措辞。
+     */
+    static boolean looksRefused(String s) {
+        String t = s == null ? "" : s.trim();
+        if (t.isEmpty()) return true;                 // 空回复等于没有内容，按失败处理
+        if (t.length() > 800) return false;           // 长文基本不会是拒答
+        String low = t.toLowerCase(Locale.ROOT);
+        // 模型直接说「整段读不了 / 总结不了」：短文本命中就认
+        if (t.length() < 80 && (low.contains("无法读取") || low.contains("无法总结")
+                || low.contains("无法处理") || low.contains("无法解析"))) {
+            return true;
+        }
+        // 有总结结构就说明已经产出内容，哪怕里面夹着「抱歉」也不当拒答；
+        // 但「- 抱歉，我无法……」这种短结构与拒答并存的，仍然算失败
+        boolean structured = t.contains("\n-") || t.contains("\n*") || t.contains("\n•")
+                || t.contains("\n1.") || t.contains("\n2.") || t.contains("【")
+                || t.startsWith("- ") || t.startsWith("* ") || t.startsWith("1.");
+        boolean strong = t.length() <= 400 && containsAny(low, REFUSE_STRONG);
+        if (structured && !(strong && t.length() < 100)) return false;
+        if (strong) return true;
+        // 只以「抱歉 / 对不起」开头且很短（40 字内）：纯拒答；
+        // 稍长的一般是「抱歉，我只能总结……」这类可用回复，不能当失败扔掉
+        if (t.length() <= 40) {
+            String head = low.length() > 40 ? low.substring(0, 40) : low;
+            return containsAny(head, REFUSE_SOFT);
+        }
+        return false;
+    }
+
+    private static boolean containsAny(String text, String[] words) {
+        for (String w : words) {
+            if (text.contains(w)) return true;
+        }
+        return false;
+    }
+
+    /** 服务商侧的内容审核拦截（HTTP 400/403/422 + 审核类错误码或文案）。 */
+    static boolean isModerationBlock(Throwable e) {
+        Throwable cur = e;
+        while (cur != null) {
+            if (cur instanceof HttpException) {
+                int code = ((HttpException) cur).code;
+                if (code != 400 && code != 403 && code != 422) return false;
+                String m = cur.getMessage() == null ? "" : cur.getMessage().toLowerCase(Locale.ROOT);
+                return m.contains("content_filter") || m.contains("content policy")
+                        || m.contains("content_policy") || m.contains("moderation")
+                        || m.contains("safety") || m.contains("responsible")
+                        || m.contains("敏感") || m.contains("违规") || m.contains("审核");
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     /** 把技术异常翻译成用户能照着处理的下一步。 */

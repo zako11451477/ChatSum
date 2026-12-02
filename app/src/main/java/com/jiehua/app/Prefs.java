@@ -73,9 +73,9 @@ class Prefs {
     boolean includeProfile = false; // 提取最终分支明确提到的用户信息、偏好与计划
 
     boolean segmentEnabled = true; // 分段启用开关
-    int segments = 5;              // 段数 2~50（只在文件超过 1MB 时生效，默认 5）
-    int perSegChars = 600;         // 每段总结字数 100~10000
-    int totalChars = 3000;         // 合并大总结总字数 1000~100000
+    int segments = 5;              // 段数 2~100（只在文件超过 1MB 时生效，默认 5）
+    int perSegChars = 600;         // 每段总结字数，0 表示不限制
+    int totalChars = 3000;         // 合并大总结总字数，0 表示不限制
     boolean mergeResults = true;   // 分段合并为大总结
     boolean keepAlive = true;      // 总结时启用前台服务与唤醒锁，降低后台断网概率
     boolean wizardDone = false;    // 首次设置向导是否已完成
@@ -96,6 +96,9 @@ class Prefs {
     String searchBase = "";          // 自建搜索 API 地址
     String searchKey = "";           // 自建搜索 API Key
     String appendPrompt = "";        // 追加提示词：在内置提示词后追加，不覆盖
+    boolean roleplay = true;         // 保留角色扮演/虚构剧情的情节与设定
+    boolean summarizeThink = false;   // 把模型思考内容一起交给总结模型（不推荐）
+    boolean exportAttachments = true; // 在 TXT 末尾附上「发给 AI 的文件」清单
     String convTitles = "";          // 用户自定义的对话名（JSON：key -> 标题）
     String theme = Theme.AUTO;     // 主题：auto / violet / ocean / forest / sunset / sakura
     String lang = "system";        // 界面语言：system / zh / zh-TW / en / ja / ru
@@ -142,6 +145,9 @@ class Prefs {
         p.searchBase = sp.getString("searchBase", "");
         p.searchKey = sp.getString("searchKey", "");
         p.appendPrompt = sp.getString("appendPrompt", "");
+        p.roleplay = sp.getBoolean("roleplay", true);
+        p.summarizeThink = sp.getBoolean("summarizeThink", false);
+        p.exportAttachments = sp.getBoolean("exportAttachments", true);
         p.convTitles = sp.getString("convTitles", "");
         p.theme = sp.getString("theme", Theme.AUTO);
         p.lang = sp.getString("lang", "system");
@@ -194,6 +200,9 @@ class Prefs {
                 .putString("searchKey", searchKey)
                 .putBoolean("segRewrite21", true)
                 .putString("appendPrompt", appendPrompt)
+                .putBoolean("roleplay", roleplay)
+                .putBoolean("summarizeThink", summarizeThink)
+                .putBoolean("exportAttachments", exportAttachments)
                 .putString("convTitles", convTitles)
                 .putString("theme", theme)
                 .putString("lang", lang)

@@ -390,26 +390,31 @@ class ZipParser {
         return String.format(Locale.US, "%.2f MB", bytes / 1024.0 / 1024.0);
     }
 
-    /** 提取对话纯文本：默认只读取当前最终分支。 */
+    /** 提取对话纯文本：默认只读取当前最终分支，且不带模型思考内容。 */
     static String extractDialogue(String raw, int maxChars) {
-        return extractDialogue(raw, maxChars, false);
+        return extractDialogue(raw, maxChars, false, false);
+    }
+
+    static String extractDialogue(String raw, int maxChars, boolean includeHistory) {
+        return extractDialogue(raw, maxChars, includeHistory, false);
     }
 
     /**
      * 提取对话纯文本。
      * includeHistory=false：从 current_message_id 沿 parent_id 回溯，只保留最终生效分支；
      * includeHistory=true：最终分支之外，再附上被编辑/重新生成后废弃的消息，共同前缀不重复。
+     * keepThink=true：把 THINK 片段与 &lt;think&gt; 块一起带上，供模型参考推理过程。
      */
-    static String extractDialogue(String raw, int maxChars, boolean includeHistory) {
-        String deepseek = extractDeepSeek(raw, maxChars, includeHistory);
-        if (deepseek != null && !deepseek.isEmpty()) return deepseek;
+    static String extractDialogue(String raw, int maxChars, boolean includeHistory, boolean keepThink) {
+        String deepseek = extractDeepSeek(raw, maxChars, includeHistory, keepThink);
+        if (deepseek != null && !deepseek.isEmpty()) return stripThink(deepseek, keepThink);
 
         String legacy = extractLegacy(raw, maxChars, includeHistory);
-        if (legacy != null && !legacy.isEmpty()) return legacy;
+        if (legacy != null && !legacy.isEmpty()) return stripThink(legacy, keepThink);
 
         // 通用兜底：不认识的平台，只要字段形状对得上就能读
         String generic = Generic.renderFromJson(raw, maxChars);
-        if (generic != null && !generic.isEmpty()) return generic;
+        if (generic != null && !generic.isEmpty()) return stripThink(generic, keepThink);
 
         StringBuilder sb = new StringBuilder();
         try {
@@ -420,7 +425,122 @@ class ZipParser {
         if (sb.length() == 0) {
             return raw.length() > maxChars ? raw.substring(0, maxChars) : raw;
         }
-        return sb.length() > maxChars ? sb.substring(0, maxChars) : sb.toString();
+        String out = sb.length() > maxChars ? sb.substring(0, maxChars) : sb.toString();
+        return stripThink(out, keepThink);
+    }
+
+    /**
+     * 去掉模型的思考块。默认不总结思考：它大多是自我纠错、反复权衡和内心戏，
+     * 既占了篇幅，又容易把「想过但没做的事」写进结论。
+     */
+    static String stripThink(String text, boolean keep) {
+        if (text == null || text.isEmpty() || keep) return text;
+        String s = text.replaceAll("(?is)<think(?:ing)?\\b[^>]*>.*?</think(?:ing)?>", "");
+        s = s.replaceAll("(?is)<\\|?reasoning\\|?>.*?<\\|?/?reasoning\\|?>", "");
+        s = s.replace("<｜end▁of▁thinking｜>", "").replace("<|end_of_thinking|>", "");
+        return s.replaceAll("\\n{3,}", "\\n\\n").trim();
+    }
+
+    /**
+     * 会话里发给 AI 的文件清单（只取名字与类型，不取内容）。
+     * 导出包里一般没有原文件，能还原的是「第几轮发了什么」，够用来对照与检索。
+     */
+    static ArrayList<String> extractAttachments(String raw) {
+        ArrayList<String> out = new ArrayList<>();
+        try {
+            String t = raw == null ? "" : raw.trim();
+            if (!t.startsWith("{") && !t.startsWith("[")) return out;
+            Object root = t.startsWith("[") ? new JSONArray(t) : new JSONObject(t);
+            ArrayList<JSONObject> path = new ArrayList<>();
+            if (root instanceof JSONObject) {
+                JSONObject o = (JSONObject) root;
+                if (o.optJSONArray("messages") != null) path = activePath(o);
+                else if (o.optJSONObject("mapping") != null) path = legacyPath(o);
+            }
+            if (path == null) path = new ArrayList<>();
+            if (path.isEmpty()) return out;
+
+            HashMap<String, Boolean> seen = new HashMap<>();
+            int turn = 0;
+            for (JSONObject msg : path) {
+                turn++;
+                String role = roleOf(msg);
+                if (role.isEmpty()) role = msg.optString("role");
+                String who = "user".equalsIgnoreCase(role) ? "用户"
+                        : "assistant".equalsIgnoreCase(role) ? "AI" : "";
+                ArrayList<String> names = new ArrayList<>();
+                collectFiles(msg, 0, names);
+                for (String name : names) {
+                    // 只有明确文件名才去重；[图片]/[附件] 是占位，同类多张应当分别计数
+                    boolean placeholder = name.startsWith("[");
+                    String key = turn + "|" + name;
+                    if (!placeholder && seen.containsKey(key)) continue;
+                    if (!placeholder) seen.put(key, true);
+                    out.add(L.f("第 %d 轮 · %s · %s", turn, who.isEmpty() ? "对话" : who, name));
+                }
+                if (out.size() >= 200) break;
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** 在一条消息里找附件名。只认明确的文件字段，避免把标题、角色名当成文件。 */
+    private static void collectFiles(Object node, int depth, ArrayList<String> out) {
+        if (node == null || depth > 4 || out.size() >= 40) return;
+        if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length() && i < 60; i++) collectFiles(a.opt(i), depth + 1, out);
+            return;
+        }
+        if (!(node instanceof JSONObject)) return;
+        JSONObject o = (JSONObject) node;
+
+        String name = "";
+        for (String k : new String[]{"filename", "file_name", "original_name", "attachment_name"}) {
+            String v = o.optString(k, "");
+            if (v != null && !v.trim().isEmpty() && !"null".equals(v)) {
+                name = v.trim();
+                break;
+            }
+        }
+        if (name.isEmpty() && o.has("name")
+                && (o.has("mime_type") || o.has("mimeType") || o.has("file_id")
+                || o.has("size") || o.has("file_size") || o.has("url"))) {
+            String v = o.optString("name", "");
+            if (v != null && !v.trim().isEmpty() && !"null".equals(v)) name = v.trim();
+        }
+        String type = o.optString("mime_type", "");
+        if (type.trim().isEmpty()) type = o.optString("mimeType", "");
+        String kind = (type + " " + o.optString("content_type", "") + " "
+                + o.optString("type", "")).toLowerCase(Locale.ROOT);
+
+        if (!name.isEmpty()) {
+            if (name.length() > 80) name = name.substring(0, 80) + "…";
+            out.add(name + (type.trim().isEmpty() ? "" : "（" + shortMime(type) + "）"));
+        } else if (o.has("asset_pointer") || kind.contains("image")) {
+            if (kind.contains("image")) out.add(L.t("[图片]"));
+        } else if (kind.contains("file") || kind.contains("attachment")) {
+            out.add(L.t("[附件]"));
+        }
+
+        Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            // 正文字段里不会有文件对象，跳过可以少走很多路
+            if ("content".equals(k) || "text".equals(k) || "parts".equals(k)) {
+                Object v = o.opt(k);
+                if (v instanceof String) continue;
+            }
+            collectFiles(o.opt(k), depth + 1, out);
+        }
+    }
+
+    private static String shortMime(String mime) {
+        String m = mime.toLowerCase(Locale.ROOT);
+        int slash = m.indexOf('/');
+        String sub = slash >= 0 ? m.substring(slash + 1) : m;
+        return sub.isEmpty() ? m : sub.toUpperCase(Locale.ROOT);
     }
 
     /** 说话风格样本：只取最终分支最后 12 条消息，绝不混入废弃版本。 */
@@ -434,7 +554,7 @@ class ZipParser {
             int start = Math.max(0, path.size() - 12);
             for (int i = start; i < path.size(); i++) {
                 if (legacy) appendLegacyMessage(sb, path.get(i));
-                else appendMessage(sb, path.get(i));
+                else appendMessage(sb, path.get(i), false);
             }
             String out = sb.toString().trim();
             // 风格看最近内容，超限时保留尾部而不是开头。
@@ -445,7 +565,7 @@ class ZipParser {
     }
 
     /** DeepSeek：按消息树解析，USER 取 REQUEST，ASSISTANT 取 RESPONSE，跳过 THINK。 */
-    private static String extractDeepSeek(String raw, int maxChars, boolean includeHistory) {
+    private static String extractDeepSeek(String raw, int maxChars, boolean includeHistory, boolean keepThink) {
         try {
             JSONObject root = new JSONObject(raw);
             JSONArray messages = root.optJSONArray("messages");
@@ -456,7 +576,7 @@ class ZipParser {
             Set<JSONObject> active = Collections.newSetFromMap(new IdentityHashMap<JSONObject, Boolean>());
             active.addAll(path);
             StringBuilder current = new StringBuilder();
-            for (JSONObject msg : path) appendMessage(current, msg);
+            for (JSONObject msg : path) appendMessage(current, msg, keepThink);
 
             StringBuilder out = new StringBuilder();
             if (includeHistory) {
@@ -464,7 +584,7 @@ class ZipParser {
                 StringBuilder history = new StringBuilder();
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject msg = messages.optJSONObject(i);
-                    if (msg != null && !active.contains(msg)) appendMessage(history, msg);
+                    if (msg != null && !active.contains(msg)) appendMessage(history, msg, keepThink);
                 }
                 if (history.length() > 0) {
                     out.append("【已废弃的历史修改版本】\n")
@@ -654,24 +774,39 @@ class ZipParser {
         }
     }
 
-    private static void appendMessage(StringBuilder sb, JSONObject msg) {
+    private static void appendMessage(StringBuilder sb, JSONObject msg, boolean keepThink) {
         String role = msg.optString("role");
         JSONArray fragments = msg.optJSONArray("fragments");
         if (fragments == null) return;
         String want = "USER".equalsIgnoreCase(role) ? "REQUEST"
                 : "ASSISTANT".equalsIgnoreCase(role) ? "RESPONSE" : "";
-        if (want.isEmpty()) return;
-        StringBuilder content = new StringBuilder();
-        for (int j = 0; j < fragments.length(); j++) {
-            JSONObject f = fragments.optJSONObject(j);
-            if (f != null && want.equals(f.optString("type"))) {
-                String c = fragmentText(f.opt("content"));
-                if (!c.isEmpty()) content.append(c).append("\n");
+        String who = "USER".equalsIgnoreCase(role) ? "用户" : "AI";
+        // 思考在前、回复在后，顺序与模型实际生成一致；单独成段，免得被当成台词
+        if (keepThink && "ASSISTANT".equalsIgnoreCase(role)) {
+            StringBuilder think = new StringBuilder();
+            for (int j = 0; j < fragments.length(); j++) {
+                JSONObject f = fragments.optJSONObject(j);
+                if (f != null && "THINK".equalsIgnoreCase(f.optString("type"))) {
+                    String c = fragmentText(f.opt("content"));
+                    if (!c.isEmpty()) think.append(c).append("\n");
+                }
+            }
+            if (think.length() > 0) {
+                sb.append("【思考】").append(think.toString().trim()).append("\n\n");
             }
         }
-        if (content.length() > 0) {
-            sb.append("USER".equalsIgnoreCase(role) ? "用户" : "AI")
-                    .append("：").append(content.toString().trim()).append("\n\n");
+        if (!want.isEmpty()) {
+            StringBuilder content = new StringBuilder();
+            for (int j = 0; j < fragments.length(); j++) {
+                JSONObject f = fragments.optJSONObject(j);
+                if (f != null && want.equals(f.optString("type"))) {
+                    String c = fragmentText(f.opt("content"));
+                    if (!c.isEmpty()) content.append(c).append("\n");
+                }
+            }
+            if (content.length() > 0) {
+                sb.append(who).append("：").append(content.toString().trim()).append("\n\n");
+            }
         }
     }
 

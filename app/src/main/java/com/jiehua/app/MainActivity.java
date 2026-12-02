@@ -55,6 +55,12 @@ public class MainActivity extends Activity {
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
     private volatile boolean summaryRunning;
     private volatile boolean stopRequested;
+    /** 本次运行被服务商整段拒绝、只能跳过的段数（工作线程写，主线程在结束后读）。 */
+    private int skippedSegCount;
+    /** 有段虽然保住了，但里面跳过了几轮/几小块。 */
+    private int partialSkipCount;
+    /** 单个对话的额外请求预算：抢救只在被拒后发生，仍要有上限，避免极端内容无限烧钱。 */
+    private int salvageBudget;
     private BaseAdapter adapter;
     private TextView uploadInfo, progressText, emptyHint, setupBanner, stageText;
     private ProgressBar bar, stageBar;
@@ -605,6 +611,8 @@ public class MainActivity extends Activity {
         }
         summaryRunning = true;
         stopRequested = false;
+        skippedSegCount = 0;
+        partialSkipCount = 0;
         startBtn.setEnabled(false);
         startBtn.setVisibility(View.GONE);
         aiBtn.setEnabled(false);
@@ -711,6 +719,14 @@ public class MainActivity extends Activity {
         String extra = "";
         if (downgrade != null) extra += "\n" + downgrade;
         if (searchNote != null) extra += "\n" + searchNote;
+        if (skippedSegCount > 0) {
+            extra += "\n" + L.f("有 %d 段被服务商内容审核拦截，已跳过这几段、其余内容照常保留。",
+                    skippedSegCount);
+        }
+        if (partialSkipCount > 0) {
+            extra += "\n" + L.f("有 %d 段里有小块被拦截，已只跳过那几小块、同段其余内容保留。",
+                    partialSkipCount);
+        }
 
         if (stopped) {
             progressText.setText(L.t("已停止 · 完成 ") + okCount + L.t(" 个，已完成的分段会保留，再点开始可继续")
@@ -814,14 +830,237 @@ public class MainActivity extends Activity {
         return (title.isEmpty() ? "" : title + " ") + head;
     }
 
+    /** 一段的总结结果：skipped = 服务商连补救请求也拒绝，只能放弃这一段。 */
+    private static class SegResult {
+        final String text;
+        final boolean skipped;
+
+        SegResult(String text, boolean skipped) {
+            this.text = text;
+            this.skipped = skipped;
+        }
+    }
+
+    /**
+     * 单段总结：正常请求 → 发现整段拒答 → 换「跳过敏感句、保留其余」再试一次 →
+     * 还是不行就拆成小块逐块抢救，只放弃真正过不去的那一小块。
+     */
+    private SegResult summarizeSegment(String body, int j, int n) throws Exception {
+        String normal = Summarizer.taggedRequest(L.t("对话总结"), "segment", j, n,
+                Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", body,
+                Summarizer.summaryTags(prefs, false));
+        try {
+            String r = Summarizer.chat(prefs, normal, retryListener);
+            if (!Summarizer.looksRefused(r)) return new SegResult(r, false);
+        } catch (Exception e) {
+            if (!Summarizer.isModerationBlock(e)) throw e;
+        }
+        SegResult salvaged = salvageSegment(body, j, n);
+        if (!salvaged.skipped) return salvaged;
+        return salvageByTurn(body, j, n);
+    }
+
+    /** 被拒后的第二次尝试：把「整段丢弃」降级为「跳过几句」，其余照写。 */
+    private SegResult salvageSegment(String body, int j, int n) throws Exception {
+        if (stopRequested) throw new StopRequested();
+        runOnUiThread(() -> progressText.setText(
+                L.t("第 ") + (j + 1) + "/" + n
+                        + L.t(" 段被拒答，改为跳过敏感句、保留其余内容重试…")));
+        String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment_salvage", j, n,
+                Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", body,
+                Summarizer.summaryTags(prefs, false) + "\n" + Summarizer.salvageTag());
+        try {
+            String r = Summarizer.chat(prefs, payload, retryListener);
+            if (!Summarizer.looksRefused(r)) return new SegResult(r, false);
+        } catch (Exception e) {
+            if (!Summarizer.isModerationBlock(e)) throw e;
+        }
+        return new SegResult("", true);
+    }
+
+    /**
+     * 段被整段拒绝后的最后手段：按「轮」切开，逐轮抢救。
+     * 一桌人吃饭，只有一个闹事，就只把这个人请出去；其余人照常吃完、照常结算，
+     * 不能因为一处越界就把整桌菜都倒了。
+     */
+    private SegResult salvageByTurn(String body, int j, int n) throws Exception {
+        if (stopRequested) throw new StopRequested();
+        if (salvageBudget <= 0) return new SegResult("", true);
+
+        ArrayList<String> turns = splitTurns(body);
+        boolean byTurn = turns.size() >= 2;
+        // 没有「用户：/AI：」标记的纯文本，按长度切成 4 份当作轮次，粒度仍然远小于整段
+        if (!byTurn) turns = splitText(body, 4);
+        if (turns.size() <= 1) return new SegResult("", true);
+
+        StringBuilder kept = new StringBuilder();
+        ArrayList<Integer> lost = new ArrayList<>();
+        for (int k = 0; k < turns.size(); k++) {
+            if (stopRequested) throw new StopRequested();
+            if (salvageBudget <= 0) {
+                for (int rest = k; rest < turns.size(); rest++) lost.add(rest + 1);
+                break;
+            }
+            SegResult r = salvagePiece(turns.get(k), j, n, k, turns.size());
+            if (r.skipped) {
+                lost.add(k + 1);
+                continue;
+            }
+            if (kept.length() > 0) kept.append("\n\n");
+            kept.append(r.text.trim());
+        }
+        if (kept.length() == 0) return new SegResult("", true);
+
+        String text = kept.toString();
+        if (!lost.isEmpty()) {
+            text += "\n\n" + L.f("【本段跳过】第 %s 轮没能总结，其余内容已完整保留。", rangeText(lost));
+            partialSkipCount++;
+        }
+        return new SegResult(text, false);
+    }
+
+    /**
+     * 抢救一轮：整轮先试一次；整轮都被拒，再拆到句子组，只丢真正过不去的那几句。
+     * 每次请求都从预算里扣一次，避免在极端内容上无限重试、白白花钱。
+     */
+    private SegResult salvagePiece(String unit, int j, int n, int k, int m) throws Exception {
+        if (salvageBudget <= 0) return new SegResult("", true);
+        salvageBudget--;
+        SegResult r = summarizePiece(unit, j, n, k, m);
+        if (!r.skipped) return r;
+
+        // 这一轮篇幅不小：按句子重新分组，坏的那一组才丢，好的照常写
+        if (salvageBudget <= 0 || unit.length() < 400) return new SegResult("", true);
+        ArrayList<String> groups = splitSentences(unit, 900);
+        // 整轮没有标点（比如大段代码、连续引用）：退化成按长度均分，至少别丢整轮
+        if (groups.size() < 2 && unit.length() > 1200) {
+            groups = splitText(unit, Math.min(8, Math.max(2, unit.length() / 900)));
+        }
+        if (groups.size() < 2) return new SegResult("", true);
+
+        StringBuilder kept = new StringBuilder();
+        int lost = 0;
+        for (int i = 0; i < groups.size(); i++) {
+            if (stopRequested) throw new StopRequested();
+            if (salvageBudget <= 0) {
+                lost += groups.size() - i;
+                break;
+            }
+            salvageBudget--;
+            SegResult piece = summarizePiece(groups.get(i), j, n, k, m);
+            if (piece.skipped) {
+                lost++;
+                continue;
+            }
+            if (kept.length() > 0) kept.append("\n");
+            kept.append(piece.text.trim());
+        }
+        if (kept.length() == 0) return new SegResult("", true);
+        String text = kept.toString();
+        if (lost > 0) {
+            text += "\n" + L.f("（本轮另有 %d 处无法归纳，其余内容已保留）", lost);
+            partialSkipCount++;
+        }
+        return new SegResult(text, false);
+    }
+
+    /** 抢救时的一次小块请求：直接带上「跳过读不了的，其余照写」的指令，省掉一轮试探。 */
+    private SegResult summarizePiece(String body, int j, int n, int k, int m) throws Exception {
+        String chunk = "<chunk_policy index=\"" + (k + 1) + "\" total=\"" + m + "\">"
+                + "这是同一段对话里的第 " + (k + 1) + "/" + m + " 轮（或片段），只归纳这一部分；"
+                + "照常写清这里发生了什么、说了什么，不要写成整段或整份总结的开头、结尾，也不要写「接着聊」；"
+                + "这一部分里个别句子处理不了就跳过那几句，剩下的照常写完。</chunk_policy>";
+        String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment_chunk", j, n,
+                Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", body,
+                Summarizer.summaryTags(prefs, false) + "\n" + Summarizer.salvageTag() + "\n" + chunk);
+        try {
+            String r = Summarizer.chat(prefs, payload, retryListener);
+            if (!Summarizer.looksRefused(r)) return new SegResult(r, false);
+        } catch (Exception e) {
+            if (!Summarizer.isModerationBlock(e)) throw e;
+        }
+        return new SegResult("", true);
+    }
+
+    /** 按「用户：/AI：」切轮次；这是对话里最自然的边界，也是丢内容时最小的单位。 */
+    private static ArrayList<String> splitTurns(String body) {
+        ArrayList<String> out = new ArrayList<>();
+        if (body == null || body.isEmpty()) return out;
+        StringBuilder cur = new StringBuilder();
+        for (String line : body.split("\n", -1)) {
+            String t = line.trim();
+            boolean start = t.startsWith("用户：") || t.startsWith("AI：")
+                    || t.startsWith("USER：") || t.startsWith("USER:") || t.startsWith("Assistant:");
+            if (start && cur.length() > 0) {
+                out.add(cur.toString());
+                cur.setLength(0);
+            }
+            cur.append(line).append("\n");
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    /** 按句末标点分组，每组不超过 maxChars；用于把一轮再拆细，只丢坏的那几句。 */
+    private static ArrayList<String> splitSentences(String s, int maxChars) {
+        ArrayList<String> out = new ArrayList<>();
+        if (s == null || s.isEmpty()) return out;
+        StringBuilder cur = new StringBuilder();
+        int i = 0;
+        while (i < s.length()) {
+            int end = i;
+            while (end < s.length()) {
+                char c = s.charAt(end);
+                if (c == '。' || c == '！' || c == '？' || c == '!' || c == '?' || c == '；' || c == ';' || c == '\n') {
+                    end++;
+                    break;
+                }
+                end++;
+            }
+            String piece = s.substring(i, end);
+            if (cur.length() > 0 && cur.length() + piece.length() > maxChars) {
+                out.add(cur.toString());
+                cur.setLength(0);
+            }
+            cur.append(piece);
+            i = end;
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    /** 单段（未分段）对话的补救请求；仍失败返回 null，由调用方给出可操作的提示。 */
+    private String salvageSingle(String payload, String dname, int idx, int total) throws Exception {
+        if (stopRequested) throw new StopRequested();
+        runOnUiThread(() -> progressText.setText(
+                L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + dname
+                        + L.t(" · 被拒答，改为跳过敏感句、保留其余内容重试…")));
+        // 补救标签放进 <request> 内部，和正常请求保持同一种结构
+        String retry = payload.contains("</request>")
+                ? payload.replace("</request>", Summarizer.salvageTag() + "\n</request>")
+                : payload + "\n" + Summarizer.salvageTag();
+        try {
+            String r = Summarizer.chat(prefs, retry, retryListener);
+            if (!Summarizer.looksRefused(r)) return r;
+        } catch (Exception e) {
+            if (!Summarizer.isModerationBlock(e)) throw e;
+        }
+        return null;
+    }
+
+    /** 被整段跳过的占位文本：让导出文件里能看出来这里缺了一段，而不是凭空少一截。 */
+    private String skippedPlaceholder(int j, int n) {
+        return L.f("【第 %d/%d 段】该段被服务商内容审核拦截，已跳过；其余段落不受影响。", j + 1, n);
+    }
+
     private String summarizeOne(ZipParser.Conv c, int idx, int total) throws Exception {
         final String dname = displayTitle(c);
         // 分段策略：超过 1MB 强制分段（默认 5 段）；没超过就一次读完，不再硬切
         boolean big = c.size > 1024 * 1024;
-        int n = (big && prefs.segmentEnabled) ? Math.max(2, Math.min(50, prefs.segments)) : 1;
+        int n = (big && prefs.segmentEnabled) ? Math.max(2, Math.min(100, prefs.segments)) : 1;
 
         String dialogue = ZipParser.extractDialogue(c.text, big ? 2000000 : 400000,
-                prefs.includeHistory);
+                prefs.includeHistory, prefs.summarizeThink);
 
         // 安全网：不分段但正文实在太长时，硬塞进一次请求会直接爆上下文，退回自动分段
         if (n == 1 && dialogue.length() > 150000) {
@@ -852,10 +1091,29 @@ public class MainActivity extends Activity {
                     Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", dialogue,
                     Summarizer.summaryTags(prefs));
             if (!webCtx.isEmpty()) payload = webCtx + "\n\n" + payload;
-            String base = Summarizer.chat(prefs, payload, retryListener);
+            String base;
+            try {
+                base = Summarizer.chat(prefs, payload, retryListener);
+                if (Summarizer.looksRefused(base)) {
+                    base = salvageSingle(payload, dname, idx, total);
+                }
+            } catch (Exception e) {
+                if (!Summarizer.isModerationBlock(e)) throw e;
+                base = salvageSingle(payload, dname, idx, total);
+            }
+            if (base == null) {
+                // 整段被拒也不立刻判死刑：拆成小块，能救回多少算多少
+                SegResult sr = salvageByTurn(dialogue, 0, 1);
+                if (sr.skipped) {
+                    skippedSegCount++;
+                    throw new Exception(L.t("服务商拒绝了这段内容，即使拆成小块也没能完成总结。"
+                            + "可以开启「内容宽松模式」、换一个审核更宽的模型，或把这段拆开单独总结。"));
+                }
+                base = sr.text;
+            }
             stage(L.t("总结"), 1, 1);
             setConvProgress(idx, dname + " · " + L.t("单段总结"), 90);
-            return appendMigrationSections(c, base, idx, total);
+            return appendExtras(c, base, idx, total);
         }
 
         ArrayList<String> parts = splitText(dialogue, n);
@@ -869,6 +1127,8 @@ public class MainActivity extends Activity {
         }
 
         ArrayList<String> summaries = new ArrayList<>();
+        // 被服务商彻底拒掉的段：不抛异常、不连累整份，只记下来在结果里标注
+        ArrayList<Integer> skipped = new ArrayList<>();
         for (int j = 0; j < parts.size(); j++) {
             if (stopRequested) throw new StopRequested();
             String r = cached != null && j < cached.size() ? cached.get(j) : null;
@@ -882,10 +1142,14 @@ public class MainActivity extends Activity {
                         L.t("正在总结 (") + (idx + 1) + "/" + total + ") " + dname
                                 + L.t(" · 第 ") + (segIdx + 1) + "/" + segTotal + L.t(" 段")));
                 try {
-                    String payload = Summarizer.taggedRequest(L.t("对话总结"), "segment", j, parts.size(),
-                            Summarizer.detailChars(prefs, prefs.perSegChars), "dialogue", parts.get(j),
-                            Summarizer.summaryTags(prefs, false));
-                    r = Summarizer.chat(prefs, payload, retryListener);
+                    SegResult sr = summarizeSegment(parts.get(j), j, parts.size());
+                    if (sr.skipped) {
+                        skipped.add(j);
+                        skippedSegCount++;
+                        r = skippedPlaceholder(j, parts.size());
+                    } else {
+                        r = sr.text;
+                    }
                 } catch (Exception e) {
                     if (!summaries.isEmpty()) {
                         partialSegments.put(cacheKey, new ArrayList<>(summaries));
@@ -905,12 +1169,7 @@ public class MainActivity extends Activity {
 
         String base;
         if (!prefs.mergeResults) {
-            StringBuilder joined = new StringBuilder();
-            for (int j = 0; j < summaries.size(); j++) {
-                joined.append(L.t("── 第 ")).append(j + 1).append("/").append(summaries.size())
-                        .append(L.t(" 段 ──\n")).append(summaries.get(j)).append("\n\n");
-            }
-            base = joined.toString().trim();
+            base = joinSegments(summaries);
         } else {
             if (stopRequested) throw new StopRequested();
             runOnUiThread(() -> progressText.setText(
@@ -919,24 +1178,77 @@ public class MainActivity extends Activity {
             setConvProgress(idx, dname + " · " + L.t("合并大总结"), 85);
             StringBuilder body = new StringBuilder();
             for (int j = 0; j < summaries.size(); j++) {
+                // 跳过的段给模型看中性占位，避免「内容审核」字样把合并也带进拒答
+                String seg = skipped.contains(j) ? L.t("（本段无可用内容）") : summaries.get(j);
                 body.append("<summary index=\"").append(j + 1).append("\">\n")
-                        .append(summaries.get(j)).append("\n</summary>\n");
+                        .append(seg).append("\n</summary>\n");
+            }
+            String tags = Summarizer.mergeTags(prefs);
+            if (!skipped.isEmpty()) {
+                StringBuilder note = new StringBuilder("<skipped_segments>");
+                for (int j : skipped) {
+                    note.append("第 ").append(j + 1).append(" 段因内容审核被跳过；");
+                }
+                note.append("合并时不要为它补写内容，也不要因此缩短其它段。</skipped_segments>");
+                tags = tags + "\n" + note;
             }
             try {
                 String payload = Summarizer.taggedRequest(L.t("合并总结"), "merge", 0, 1,
                         Summarizer.detailChars(prefs, prefs.totalChars), "segment_summaries", body.toString(),
-                        Summarizer.mergeTags(prefs));
+                        tags);
                 if (!webCtx.isEmpty()) payload = webCtx + "\n\n" + payload;
                 base = Summarizer.chat(prefs, payload, retryListener);
+                if (Summarizer.looksRefused(base)) {
+                    base = joinSegments(summaries);
+                }
                 stage(L.t("合并大总结"), 1, 1);
                 setConvProgress(idx, dname + " · " + L.t("合并大总结"), 92);
             } catch (Exception e) {
-                throw new Exception(L.t("合并大总结失败：") + e.getMessage()
-                        + L.t("。各段已完成并保留，网络恢复后再次开始将直接重试合并。"), e);
+                // 审核拦截不应把已经算好的各段一起丢掉：退回逐段拼接，照样能导出
+                if (Summarizer.isModerationBlock(e)) {
+                    base = joinSegments(summaries);
+                    stage(L.t("合并大总结"), 1, 1);
+                } else {
+                    throw new Exception(L.t("合并大总结失败：") + e.getMessage()
+                            + L.t("。各段已完成并保留，网络恢复后再次开始将直接重试合并。"), e);
+                }
             }
         }
         partialSegments.remove(cacheKey);
-        return appendMigrationSections(c, base, idx, total);
+        if (!skipped.isEmpty()) {
+            base = base.trim() + "\n\n---\n" + L.f(
+                    "【跳过说明】第 %s 段被服务商内容审核拦截，未能总结；其余段落已完整保留。",
+                    rangeText(skipped));
+        }
+        return appendExtras(c, base, idx, total);
+    }
+
+    /** 逐段拼接：合并失败或用户关掉合并时使用。 */
+    private String joinSegments(ArrayList<String> summaries) {
+        StringBuilder joined = new StringBuilder();
+        for (int j = 0; j < summaries.size(); j++) {
+            joined.append(L.t("── 第 ")).append(j + 1).append("/").append(summaries.size())
+                    .append(L.t(" 段 ──\n")).append(summaries.get(j)).append("\n\n");
+        }
+        return joined.toString().trim();
+    }
+
+    /** [1, 3] → "1、3"；连续区间折叠成 "1~3" 更省地方。 */
+    private String rangeText(ArrayList<Integer> skipped) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < skipped.size()) {
+            int start = skipped.get(i);
+            int end = start;
+            while (i + 1 < skipped.size() && skipped.get(i + 1) == end + 1) {
+                end = skipped.get(++i);
+            }
+            if (sb.length() > 0) sb.append("、");
+            sb.append(start + 1);
+            if (end > start) sb.append("~").append(end + 1);
+            i++;
+        }
+        return sb.toString();
     }
 
     /** 分段缓存键：设置或模型变化后不复用旧进度。 */
@@ -947,7 +1259,41 @@ public class MainActivity extends Activity {
                 + "|" + prefs.effectivePrompt().hashCode()
                 + "|" + prefs.detailEnabled + "|" + (prefs.detailEnabled ? prefs.detail : -1)
                 + "|" + prefs.contentLoose
-                + "|" + prefs.coherence + "|" + prefs.styleMode;
+                + "|" + prefs.coherence + "|" + prefs.styleMode
+                + "|" + prefs.roleplay + "|" + prefs.summarizeThink;
+    }
+
+    /** 导出前统一收尾：先补附件清单，再补风格与迁移区块。 */
+    private String appendExtras(ZipParser.Conv c, String base, int idx, int total) {
+        return appendMigrationSections(c, appendAttachmentList(c, base), idx, total);
+    }
+
+    /**
+     * 发给 AI 的文件清单。导出包里通常不含原文件，能还原的是「第几轮发了什么」，
+     * 用来核对资料、找回文件名，也避免新对话里以为没发过附件。
+     */
+    private String appendAttachmentList(ZipParser.Conv c, String base) {
+        if (!prefs.exportAttachments) return base;
+        ArrayList<String> files;
+        try {
+            files = ZipParser.extractAttachments(c.text);
+        } catch (Exception e) {
+            return base;
+        }
+        if (files.isEmpty()) return base;
+        StringBuilder sb = new StringBuilder(base == null ? "" : base.trim());
+        sb.append("\n\n---\n").append(L.t("【发给 AI 的文件】")).append("\n")
+                .append(L.f("这段对话里共找到 %d 个文件或图片；导出包一般不含文件本身，下面只有名称与类型。",
+                        files.size()))
+                .append("\n");
+        int max = Math.min(files.size(), 60);
+        for (int i = 0; i < max; i++) {
+            sb.append("- ").append(files.get(i)).append("\n");
+        }
+        if (files.size() > max) {
+            sb.append(L.f("（还有 %d 个未列出）", files.size() - max)).append("\n");
+        }
+        return sb.toString().trim();
     }
 
     /** 可选附加迁移信息；单项失败不影响已经完成的正文总结。 */
