@@ -75,6 +75,16 @@ public class SetupWizardActivity extends Activity {
 
         Ui.systemBars(this, p);
 
+        // Android 16 起返回手势只认 OnBackInvokedCallback（见 handleBack 说明）
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+            } catch (Throwable ignored) {
+                // 个别 ROM 没实现这个 dispatcher，退回系统默认行为即可
+            }
+        }
+
         int pad = Ui.dp(this, 18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -484,7 +494,17 @@ public class SetupWizardActivity extends Activity {
     }
 
     @Override
+    @android.annotation.SuppressLint("GestureBackNavigation")
     public void onBackPressed() {
+        // Android 16 走 handleBack 里注册的 OnBackInvokedCallback；这里只服务 Android 15 及以下
+        handleBack();
+    }
+
+    /**
+     * Android 16（targetSdk 36）起，返回手势不再调用 onBackPressed，只走 OnBackInvokedCallback。
+     * 不注册的话，向导页按返回会直接把整个 App 退掉。旧系统仍走上面的 onBackPressed。
+     */
+    private void handleBack() {
         if (step > 0) {
             capture();
             step--;

@@ -268,6 +268,14 @@ class Ui {
      * 统一在 API 30+ 走 WindowInsetsController，低版本退回旧接口。
      */
     static void systemBars(android.app.Activity a, P p) {
+        try {
+            systemBarsInner(a, p);
+        } catch (Throwable ignored) {
+            // 系统栏样式失败（个别 ROM 的 Window 实现不按常理出牌）不该让整个界面打不开
+        }
+    }
+
+    private static void systemBarsInner(android.app.Activity a, P p) {
         android.view.Window w = a.getWindow();
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
@@ -277,7 +285,11 @@ class Ui {
             lp.layoutInDisplayCutoutMode =
                     android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             w.setAttributes(lp);
-            android.view.WindowInsetsController c = w.getInsetsController();
+            // 2.18 修复启动闪退：onCreate 里 DecorView 还没创建，Window.getInsetsController()
+            // 内部直接读 mDecor 会 NPE。先拿到（并创建）decor，再从 decor 取控制器。
+            android.view.View decor = w.getDecorView();
+            android.view.WindowInsetsController c =
+                    decor == null ? null : decor.getWindowInsetsController();
             if (c != null) {
                 int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                         | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -297,6 +309,7 @@ class Ui {
 
     /** 取系统栏 + 刘海的安全区高度：{top, bottom}。 */
     static int[] systemInsets(android.view.WindowInsets insets) {
+        if (insets == null) return new int[]{0, 0};
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             android.graphics.Insets bars = insets.getInsets(
                     android.view.WindowInsets.Type.systemBars()

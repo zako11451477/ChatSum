@@ -59,6 +59,16 @@ one TXT you paste into the first message of a new chat
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
 - **Local-first** — files are parsed on-device. No account, no telemetry, no ads.
 
+## What's new in v2.18
+
+One fix only: v2.17 crashed on launch.
+
+| Change | Detail |
+| --- | --- |
+| Startup crash fixed | v2.17 asked for the insets controller inside `onCreate`, before the `DecorView` exists; `Window.getInsetsController()` hit a null pointer, so the main screen, settings and setup wizard all died on open. It now grabs the `DecorView` first, and the whole system-bar block is wrapped in a guard |
+| Back gesture in setup | Android 16 no longer calls `onBackPressed`, so back inside the wizard quit the whole app; it now registers an `OnBackInvokedCallback` |
+| Launch regression tests | Main, Settings and Setup are each launched under API 24 and API 34 (6 cases), so an "opens and closes" regression fails the build instead of your phone |
+
 ## What's new in v2.17
 
 A UI pass to match Android 16's Material 3 Expressive, plus the remaining rough edges from 2.16.
