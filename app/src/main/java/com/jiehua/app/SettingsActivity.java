@@ -86,7 +86,7 @@ public class SettingsActivity extends Activity {
         });
 
         LinearLayout header = Ui.row(this);
-        Button back = Ui.button(this, "←", p.funcBg, p.funcText, p.ripple);
+        Button back = Ui.textButton(this, "←", p.textPrimary, p.ripple);
         back.setTextSize(18);
         back.setPadding(0, 0, 0, 0);
         back.setOnClickListener(v -> finish());

@@ -82,18 +82,21 @@ class P {
         }
 
         if (p.wallpaper > 0) {
-            // 卡片半透明，让壁纸透出来；其余颜色保持一致
-            p.digitBg = Theme.withAlpha(p.digitBg, 0xE2);
-            p.funcBg = Theme.withAlpha(p.funcBg, 0xF2);
-            p.opBg = Theme.withAlpha(p.opBg, 0xF2);
+            // 卡片几乎不透明：壁纸只当背景氛围，别把整套主题色染成一片灰紫。
+            // 之前 0xE2 太透，深色壁纸上所有卡片和按钮都糊成一个色，看着像全禁用了。
+            p.digitBg = Theme.withAlpha(p.digitBg, p.night ? 0xF6 : 0xF2);
+            p.funcBg = Theme.withAlpha(p.funcBg, p.night ? 0xFB : 0xF8);
+            p.opBg = Theme.withAlpha(p.opBg, p.night ? 0xFB : 0xF8);
         }
 
         // 层次色：不引入新调色板，全部从现有颜色推出来，五套主题与动态取色都成立
-        p.outline = Theme.blend(p.textPrimary, p.bg, p.night ? 0.76f : 0.86f);
+        // 描边比之前更实一点，卡片边界才看得出来（0.76 在深色下几乎和背景同色）
+        p.outline = Theme.blend(p.textPrimary, p.bg, p.night ? 0.66f : 0.78f);
         p.surfaceVar = Theme.blend(p.textPrimary, p.bg, p.night ? 0.88f : 0.95f);
         p.primaryContainer = p.funcBg;
         p.onPrimaryContainer = p.funcText;
-        p.tertiaryContainer = Theme.blend(p.primary, p.bg, p.night ? 0.55f : 0.82f);
+        // 渐变终点：深色下多掺一点主色，上传卡片才有从深到亮的层次
+        p.tertiaryContainer = Theme.blend(p.primary, p.bg, p.night ? 0.42f : 0.80f);
         return p;
     }
 }

@@ -105,8 +105,8 @@ class Ui {
         return lp;
     }
 
-    /** 全圆角按钮，带原生水波纹与按压缩放（M3 Expressive 的弹簧手感）。 */
-    static Button button(Context c, String label, int bg, int fg, int ripple) {
+    /** 所有按钮共用的字体、内边距与按压手感。 */
+    private static Button base(Context c, String label, int fg) {
         Button b = new Button(c);
         b.setText(label);
         b.setTextSize(16);
@@ -117,11 +117,42 @@ class Ui {
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setStateListAnimator(null);
+        pressSpring(b);
+        return b;
+    }
+
+    /** 主按钮：实心主色，整页只留一个（「开始总结」）。 */
+    static Button button(Context c, String label, int bg, int fg, int ripple) {
+        Button b = base(c, label, fg);
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(bg);
         gd.setCornerRadius(dp(c, 100));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), gd, null));
-        pressSpring(b);
+        return b;
+    }
+
+    /**
+     * 描边按钮：透明底 + 1px 描边，用于「高级设置」这类次级入口。
+     * 之前用的是实心容器色，深色壁纸下和背景糊在一起，看着像禁用状态。
+     */
+    static Button outlined(Context c, String label, int stroke, int fg, int ripple) {
+        Button b = base(c, label, fg);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(0x00000000);
+        gd.setCornerRadius(dp(c, 100));
+        gd.setStroke(Math.max(1, dp(c, 1)), stroke);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), gd, null));
+        return b;
+    }
+
+    /** 文字按钮：只有文字和水波纹，用在顶栏这种不该抢主操作的地方。 */
+    static Button textButton(Context c, String label, int fg, int ripple) {
+        Button b = base(c, label, fg);
+        b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(0x00000000);
+        gd.setCornerRadius(dp(c, 100));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), gd, null));
         return b;
     }
 
@@ -214,7 +245,8 @@ class Ui {
         iv.setImageDrawable(image);
         frame.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         View scrim = new View(c);
-        scrim.setBackgroundColor(Theme.withAlpha(bg, night ? 0xB8 : 0x86));
+        // 遮罩压深一点，壁纸退到背景，卡片上的字才有足够对比
+        scrim.setBackgroundColor(Theme.withAlpha(bg, night ? 0xCC : 0xA0));
         frame.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -1));
         return frame;

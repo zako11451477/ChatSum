@@ -59,13 +59,17 @@ one TXT you paste into the first message of a new chat
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
 - **Local-first** — files are parsed on-device. No account, no telemetry, no ads.
 
-## What's new in v2.18
+## v2.17 hotfix (same version number)
 
-One fix only: v2.17 crashed on launch.
+Fixes for the 2.17 build, shipped under the same version so it installs straight over it.
 
 | Change | Detail |
 | --- | --- |
 | Startup crash fixed | v2.17 asked for the insets controller inside `onCreate`, before the `DecorView` exists; `Window.getInsetsController()` hit a null pointer, so the main screen, settings and setup wizard all died on open. It now grabs the `DecorView` first, and the whole system-bar block is wrapped in a guard |
+| Checkmark fixed | The check path interpolated with the circle centre added twice, so the tip shot outside the circle and looked like a spike. Now it interpolates relative to the start point; all three points stay inside |
+| Grey-on-grey with wallpaper | Card alpha was 0xE2, so the wallpaper tinted every surface into one flat grey-purple and buttons looked disabled. Cards are now near-solid (0xF6), and the scrim is darker |
+| Button hierarchy | One filled primary action per screen (Start); AI analysis is tonal; Settings and Back are outlined instead of filled with a container colour |
+| Clearer selection | Selected rows use 30% primary instead of 20%, with a primary-tinted border |
 | Back gesture in setup | Android 16 no longer calls `onBackPressed`, so back inside the wizard quit the whole app; it now registers an `OnBackInvokedCallback` |
 | Launch regression tests | Main, Settings and Setup are each launched under API 24 and API 34 (6 cases), so an "opens and closes" regression fails the build instead of your phone |
 

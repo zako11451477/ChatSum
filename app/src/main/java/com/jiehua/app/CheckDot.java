@@ -104,10 +104,14 @@ class CheckDot extends View {
             mark.setColor(checkColor);
             mark.setAlpha((int) (255 * Math.min(1f, t * 1.4f)));
             path.reset();
-            path.moveTo(cx - 4.6f * d, cy + 0.2f * d);
-            float midX = cx - 1.2f * d, midY = cy + 3.4f * d;
-            float endX = cx + 4.8f * d, endY = cy - 3.2f * d;
-            path.lineTo(cx - 4.6f * d + (midX + 4.6f * d) * t, cy + 0.2f * d + (midY - 0.2f * d) * t);
+            // 三个点在圆内：(cx-4.4, cy+0.4) → (cx-1.4, cy+3.2) → (cx+4.6, cy-3.0)
+            float sx = cx - 4.4f * d, sy = cy + 0.4f * d;
+            float midX = cx - 1.4f * d, midY = cy + 3.2f * d;
+            float endX = cx + 4.6f * d, endY = cy - 3.0f * d;
+            path.moveTo(sx, sy);
+            // 2.18.1 修复：原来写成 sx + (midX + 4.6d) * t，midX 本身已含 cx，
+            // 等于把圆心又加了一遍，t=1 时勾尖跑到圆外，看起来像一根斜刺。
+            path.lineTo(sx + (midX - sx) * t, sy + (midY - sy) * t);
             if (t > 0.5f) {
                 float t2 = (t - 0.5f) * 2f;
                 path.lineTo(midX + (endX - midX) * t2, midY + (endY - midY) * t2);

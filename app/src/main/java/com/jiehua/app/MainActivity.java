@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
         LinearLayout header = Ui.row(this);
         TextView title = Ui.display(this, L.t("对话总结"), p.textPrimary);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        Button settings = Ui.button(this, L.t("高级设置"), p.funcBg, p.funcText, p.ripple);
+        Button settings = Ui.textButton(this, L.t("高级设置"), p.primary, p.ripple);
         settings.setTextSize(13);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 40));
@@ -180,7 +180,8 @@ public class MainActivity extends Activity {
 
         headerView.addView(uploadCard, Ui.margins(0, Ui.dp(this, 18), 0, 0));
 
-        aiBtn = Ui.button(this, L.t("AI 分析文件结构（提高读取准确度）"), p.opBg, p.opText, p.ripple);
+        // 次级主操作用 tonal（浅容器色 + 深文字），不用高饱和实心色抢「开始总结」的位置
+        aiBtn = Ui.button(this, L.t("AI 分析文件结构（提高读取准确度）"), p.funcBg, p.funcText, p.ripple);
         aiBtn.setTextSize(14);
         aiBtn.setOnClickListener(v -> aiAnalyze());
         LinearLayout.LayoutParams aiLp = Ui.margins(0, Ui.dp(this, 12), 0, 0);
@@ -1779,10 +1780,11 @@ public class MainActivity extends Activity {
                     Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 14));
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(conv.selected
-                    ? Theme.blend(p.primary, p.digitBg, p.night ? 0.80f : 0.88f)
+                    ? Theme.blend(p.primary, p.digitBg, p.night ? 0.70f : 0.82f)
                     : p.digitBg);
             bg.setCornerRadius(Ui.dp(MainActivity.this, 20));
-            bg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)), p.outline);
+            bg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)),
+                    conv.selected ? Theme.withAlpha(p.primary, 0xB0) : p.outline);
             row.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(p.ripple), bg, null));
 
@@ -1815,10 +1817,11 @@ public class MainActivity extends Activity {
                 // 选中态的底色要跟着变，直接重绘这一行
                 GradientDrawable nbg = new GradientDrawable();
                 nbg.setColor(conv.selected
-                        ? Theme.blend(p.primary, p.digitBg, p.night ? 0.80f : 0.88f)
+                        ? Theme.blend(p.primary, p.digitBg, p.night ? 0.70f : 0.82f)
                         : p.digitBg);
                 nbg.setCornerRadius(Ui.dp(MainActivity.this, 20));
-                nbg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)), p.outline);
+                nbg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)),
+                        conv.selected ? Theme.withAlpha(p.primary, 0xB0) : p.outline);
                 row.setBackground(new RippleDrawable(
                         ColorStateList.valueOf(p.ripple), nbg, null));
             });
