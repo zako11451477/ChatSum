@@ -7,6 +7,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -442,11 +443,40 @@ class ZipParser {
     }
 
     /**
+     * 会话里发过的附件。name 是原始文件名（不截断），用来在压缩包里找回文件本体；
+     * placeholder 表示只有「[图片]」这类占位，没有名字，找不回来。
+     */
+    static class Att {
+        String name;
+        String mime;
+        int turn;
+        String who;
+        boolean placeholder;
+    }
+
+    /**
      * 会话里发给 AI 的文件清单（只取名字与类型，不取内容）。
      * 导出包里一般没有原文件，能还原的是「第几轮发了什么」，够用来对照与检索。
      */
     static ArrayList<String> extractAttachments(String raw) {
         ArrayList<String> out = new ArrayList<>();
+        for (Att a : scanAttachments(raw)) {
+            String name = a.name.length() > 80 ? a.name.substring(0, 80) + "…" : a.name;
+            String disp = name + (a.mime == null || a.mime.trim().isEmpty()
+                    ? "" : "（" + shortMime(a.mime) + "）");
+            out.add(L.f("第 %d 轮 · %s · %s", a.turn,
+                    a.who == null || a.who.isEmpty() ? "对话" : a.who, disp));
+        }
+        return out;
+    }
+
+    /** 结构化的附件列表，导出时按名字去压缩包里找文件本体。 */
+    static ArrayList<Att> attachmentList(String raw) {
+        return scanAttachments(raw);
+    }
+
+    private static ArrayList<Att> scanAttachments(String raw) {
+        ArrayList<Att> out = new ArrayList<>();
         try {
             String t = raw == null ? "" : raw.trim();
             if (!t.startsWith("{") && !t.startsWith("[")) return out;
@@ -468,15 +498,16 @@ class ZipParser {
                 if (role.isEmpty()) role = msg.optString("role");
                 String who = "user".equalsIgnoreCase(role) ? "用户"
                         : "assistant".equalsIgnoreCase(role) ? "AI" : "";
-                ArrayList<String> names = new ArrayList<>();
+                ArrayList<Att> names = new ArrayList<>();
                 collectFiles(msg, 0, names);
-                for (String name : names) {
+                for (Att a : names) {
                     // 只有明确文件名才去重；[图片]/[附件] 是占位，同类多张应当分别计数
-                    boolean placeholder = name.startsWith("[");
-                    String key = turn + "|" + name;
-                    if (!placeholder && seen.containsKey(key)) continue;
-                    if (!placeholder) seen.put(key, true);
-                    out.add(L.f("第 %d 轮 · %s · %s", turn, who.isEmpty() ? "对话" : who, name));
+                    String key = turn + "|" + a.name;
+                    if (!a.placeholder && seen.containsKey(key)) continue;
+                    if (!a.placeholder) seen.put(key, true);
+                    a.turn = turn;
+                    a.who = who;
+                    out.add(a);
                 }
                 if (out.size() >= 200) break;
             }
@@ -486,7 +517,7 @@ class ZipParser {
     }
 
     /** 在一条消息里找附件名。只认明确的文件字段，避免把标题、角色名当成文件。 */
-    private static void collectFiles(Object node, int depth, ArrayList<String> out) {
+    private static void collectFiles(Object node, int depth, ArrayList<Att> out) {
         if (node == null || depth > 4 || out.size() >= 40) return;
         if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
@@ -516,12 +547,22 @@ class ZipParser {
                 + o.optString("type", "")).toLowerCase(Locale.ROOT);
 
         if (!name.isEmpty()) {
-            if (name.length() > 80) name = name.substring(0, 80) + "…";
-            out.add(name + (type.trim().isEmpty() ? "" : "（" + shortMime(type) + "）"));
+            Att a = new Att();
+            a.name = name;
+            a.mime = type.trim();
+            out.add(a);
         } else if (o.has("asset_pointer") || kind.contains("image")) {
-            if (kind.contains("image")) out.add(L.t("[图片]"));
+            if (kind.contains("image")) {
+                Att a = new Att();
+                a.name = "[图片]";
+                a.placeholder = true;
+                out.add(a);
+            }
         } else if (kind.contains("file") || kind.contains("attachment")) {
-            out.add(L.t("[附件]"));
+            Att a = new Att();
+            a.name = "[附件]";
+            a.placeholder = true;
+            out.add(a);
         }
 
         Iterator<String> it = o.keys();
@@ -541,6 +582,23 @@ class ZipParser {
         int slash = m.indexOf('/');
         String sub = slash >= 0 ? m.substring(slash + 1) : m;
         return sub.isEmpty() ? m : sub.toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * 二次扫描压缩包，把文件名命中的条目解到 dir。
+     *
+     * <p>第一次解析只读了 .json，非 JSON 条目全被跳过；这里专门回去把附件本体捞出来。
+     * 具体扫描逻辑在 {@link ZipAttachments}，那边不依赖 Android，可以单独跑测试。
+     *
+     * @param wantedLower 小写文件名集合（按 basename 比，压缩包里可能带目录）
+     * @return 真正解出来的条目全路径；包里没有本体的不会出现在结果里
+     */
+    static ArrayList<String> extractMatchedFiles(Context c, Uri uri, Set<String> wantedLower, File dir)
+            throws Exception {
+        if (wantedLower == null || wantedLower.isEmpty() || dir == null) return new ArrayList<>();
+        InputStream in = c.getContentResolver().openInputStream(uri);
+        if (in == null) return new ArrayList<>();
+        return ZipAttachments.extract(in, wantedLower, dir);
     }
 
     /** 说话风格样本：只取最终分支最后 12 条消息，绝不混入废弃版本。 */

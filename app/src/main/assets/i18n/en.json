@@ -426,5 +426,15 @@
   "在导出的 TXT 末尾列出第几轮发了哪个文件或图片（只有名称与类型）。导出包里一般不含文件本身，这份清单用来核对资料、找回文件名。": "Lists which file or image was sent in which turn at the end of the TXT (names and types only). Export packs usually don't contain the files; this list helps you check material and recover file names.",
   "%d 段意味着至少 %d 次请求，段数越多越慢、越贵。": "%d parts means at least %d requests — more parts, slower and pricier.",
   "有 %d 段里有小块被拦截，已只跳过那几小块、同段其余内容保留。": "In %d part(s) a few passages were blocked; only those were skipped and the rest of the part was kept.",
-  "服务商拒绝了这段内容，即使拆成小块也没能完成总结。可以开启「内容宽松模式」、换一个审核更宽的模型，或把这段拆开单独总结。": "The provider refused this content and even splitting it into smaller pieces did not work. Try enabling Loose content mode, switching to a model with lighter filtering, or summarizing the pieces separately."
+  "服务商拒绝了这段内容，即使拆成小块也没能完成总结。可以开启「内容宽松模式」、换一个审核更宽的模型，或把这段拆开单独总结。": "The provider refused this content and even splitting it into smaller pieces did not work. Try enabling Loose content mode, switching to a model with lighter filtering, or summarizing the pieces separately.",
+  "已停止：完成 %d 个对话。本次分段进度已丢弃，再次开始会从头重新总结": "Stopped: %d conversation(s) finished. Segmented progress was discarded; starting again will summarize from scratch.",
+  "正在停止：立即中断当前请求，本次进度不保留": "Stopping: aborting the current request now; this progress will not be kept.",
+  "已导出 %d 个 TXT 文件": "Exported %d TXT file(s)",
+  "已导出 %d 个 TXT 文件，附件 %d 个": "Exported %d TXT file(s) and %d attachment(s)",
+  "已导出 %d 个 TXT 文件，附件 %d 个；另有 %d 个附件只有文件名（压缩包里没有文件本体）": "Exported %d TXT file(s) and %d attachment(s); %d more attachment(s) have only a name (the ZIP does not contain the file itself)",
+  "已导出 %d 个 TXT 文件；另有 %d 个附件只有文件名（压缩包里没有文件本体）": "Exported %d TXT file(s); %d attachment(s) have only a name (the ZIP does not contain the file itself)",
+  "导出附件文件": "Export attachments",
+  "导出时把压缩包里能找到的附件本体一并复制出来，命名为「附件-对话名-第N轮-文件名」；找不到本体的（多数导出包只有文件名）仍会在 TXT 末尾列出名称与轮次。": "Attachments found inside the ZIP are copied out as \"attachment-title-turnN-filename\". Ones whose file body is missing from the ZIP (most exports only keep the name) are still listed at the end of the TXT.",
+  "压缩包里能找到的附件会一并复制到同一个文件夹。": "Attachments found in the ZIP are copied to the same folder.",
+  "这段对话里共找到 %d 个文件或图片，按发出的轮次排列；有文件本体的会一并导出到同一文件夹。": "Found %d file(s) or image(s) in this conversation, ordered by turn; those present in the ZIP are exported to the same folder."
 }

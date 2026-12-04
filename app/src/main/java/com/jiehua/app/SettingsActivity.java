@@ -673,12 +673,12 @@ public class SettingsActivity extends Activity {
         thinkSumHint.setLineSpacing(0, 1.3f);
         extraCard.addView(thinkSumHint);
 
-        Switch attSwitch = makeSwitch(L.t("附上「发给 AI 的文件」清单"), prefs.exportAttachments);
+        Switch attSwitch = makeSwitch(L.t("导出附件文件"), prefs.exportAttachments);
         attSwitch.setOnCheckedChangeListener((b, checked) -> prefs.exportAttachments = checked);
         extraCard.addView(attSwitch, Ui.margins(0, Ui.dp(this, 10), 0, 0));
         TextView attHint = Ui.text(this,
-                L.t("在导出的 TXT 末尾列出第几轮发了哪个文件或图片（只有名称与类型）。"
-                        + "导出包里一般不含文件本身，这份清单用来核对资料、找回文件名。"),
+                L.t("导出时把压缩包里能找到的附件本体一并复制出来，命名为「附件-对话名-第N轮-文件名」；"
+                        + "找不到本体的（多数导出包只有文件名）仍会在 TXT 末尾列出名称与轮次。"),
                 12, p.textSecondary);
         attHint.setPadding(0, 0, 0, 0);
         attHint.setLineSpacing(0, 1.3f);

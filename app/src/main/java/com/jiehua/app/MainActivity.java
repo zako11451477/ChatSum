@@ -28,10 +28,15 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 
 /**
  * 主界面：上传 zip →（可选 AI 分析结构）→ 勾选对话 → 分段/合并总结 → 按对话批量导出 TXT。
@@ -41,6 +46,8 @@ public class MainActivity extends Activity {
 
     private static class Result {
         String title, text;
+        /** 原始对话，导出附件时要靠它在压缩包里找回文件本体。 */
+        ZipParser.Conv src;
 
         Result(String title, String text) {
             this.title = title;
@@ -55,6 +62,9 @@ public class MainActivity extends Activity {
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
     private volatile boolean summaryRunning;
     private volatile boolean stopRequested;
+    /** 上传的压缩包，导出附件时要用它二次读取（第一次解析只读了 JSON）。 */
+    private Uri lastZipUri;
+    private boolean lastWasZip;
     /** 本次运行被服务商整段拒绝、只能跳过的段数（工作线程写，主线程在结束后读）。 */
     private int skippedSegCount;
     /** 有段虽然保住了，但里面跳过了几轮/几小块。 */
@@ -230,6 +240,8 @@ public class MainActivity extends Activity {
         exportCard = Ui.card(this, p.digitBg);
         exportCard.setVisibility(View.GONE); // 没总结完就没东西可导，先不占位
         exportCard.addView(Ui.title(this, L.t("导出总结对话 TXT（一个对话一个文件）"), p.textPrimary));
+        exportCard.addView(Ui.text(this, L.t("压缩包里能找到的附件会一并复制到同一个文件夹。"),
+                12, p.textSecondary), Ui.margins(0, Ui.dp(this, 4), 0, 0));
         LinearLayout exportRow = Ui.row(this);
         exportRow.setPadding(0, Ui.dp(this, 14), 0, 0);
         fileName = Ui.input(this, L.t("文件名前缀（留空则直接用对话名）"), p.bg, p.textPrimary, p.textSecondary);
@@ -316,9 +328,11 @@ public class MainActivity extends Activity {
         if (requestCode == 1) {
             uploadInfo.setText(L.t("解析中…"));
             final String fileNameShown = displayName(uri);
+            lastZipUri = uri;
+            lastWasZip = fileNameShown.toLowerCase().endsWith(".zip");
             new Thread(() -> {
                 try {
-                    boolean archive = fileNameShown.toLowerCase().endsWith(".zip");
+                    boolean archive = lastWasZip;
                     final ArrayList<ZipParser.Conv> list = archive
                             ? ZipParser.parse(this, uri)
                             : ZipParser.parseFile(this, uri, fileNameShown);
@@ -386,6 +400,8 @@ public class MainActivity extends Activity {
     private void exportToFolder(Uri treeUri) {
         new Thread(() -> {
             int ok = 0;
+            int attCopied = 0;
+            int attMissing = 0;
             try {
                 Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri));
@@ -405,17 +421,203 @@ public class MainActivity extends Activity {
                         ok++;
                     }
                 }
+                // 附件：把压缩包里真有本体的文件也一并拷出来，不只是列个名字
+                if (prefs.exportAttachments && lastWasZip && lastZipUri != null && !results.isEmpty()) {
+                    int[] res = exportAttachments(parent);
+                    attCopied = res[0];
+                    attMissing = res[1];
+                }
             } catch (Exception e) {
                 runOnUiThread(() -> toast(L.t("导出出错：") + e.getMessage()));
             }
             final int done = ok;
-            runOnUiThread(() -> toast(L.t("已导出 ") + done + L.t(" 个 TXT 文件")));
+            final int att = attCopied;
+            final int miss = attMissing;
+            runOnUiThread(() -> {
+                String msg;
+                if (att > 0 && miss > 0) {
+                    msg = L.f("已导出 %d 个 TXT 文件，附件 %d 个；另有 %d 个附件只有文件名（压缩包里没有文件本体）",
+                            done, att, miss);
+                } else if (att > 0) {
+                    msg = L.f("已导出 %d 个 TXT 文件，附件 %d 个", done, att);
+                } else if (miss > 0) {
+                    msg = L.f("已导出 %d 个 TXT 文件；另有 %d 个附件只有文件名（压缩包里没有文件本体）",
+                            done, miss);
+                } else {
+                    msg = L.f("已导出 %d 个 TXT 文件", done);
+                }
+                toast(msg);
+            });
         }).start();
     }
 
+    /**
+     * 把对话里发过的附件真正导出来。
+     *
+     * <p>对话记录里只留了文件名，文件本身要回压缩包里找：先收集所有要的名字，
+     * 二次扫描压缩包把命中的条目解到缓存，再按对话逐个复制到用户选的文件夹。
+     *
+     * @return {成功复制的个数, 只有名字找不到本体的个数}
+     */
+    private int[] exportAttachments(Uri parent) {
+        LinkedHashMap<Result, ArrayList<ZipParser.Att>> perConv = new LinkedHashMap<>();
+        HashSet<String> wanted = new HashSet<>();
+        for (Result r : results) {
+            if (r.src == null) continue;
+            ArrayList<ZipParser.Att> list = ZipParser.attachmentList(r.src.text);
+            if (list.isEmpty()) continue;
+            perConv.put(r, list);
+            for (ZipParser.Att a : list) {
+                if (!a.placeholder && a.name != null && !a.name.trim().isEmpty()) {
+                    wanted.add(a.name.trim().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        if (perConv.isEmpty()) return new int[]{0, 0};
+
+        File tmp = new File(getCacheDir(), "atts");
+        deleteTree(tmp);
+        tmp.mkdirs();
+        if (!wanted.isEmpty()) {
+            try {
+                ZipParser.extractMatchedFiles(this, lastZipUri, wanted, tmp);
+            } catch (Exception ignored) {
+            }
+        }
+
+        int copied = 0;
+        int missing = 0;
+        File[] files = tmp.listFiles();
+        for (Result r : results) {
+            ArrayList<ZipParser.Att> list = perConv.get(r);
+            if (list == null) continue;
+            for (ZipParser.Att a : list) {
+                if (a.placeholder || a.name == null || a.name.trim().isEmpty()) {
+                    missing++;
+                    continue;
+                }
+                File src = findFile(files, a.name.trim());
+                if (src == null) {
+                    missing++;
+                    continue;
+                }
+                String name = attachName(r.title, a);
+                Uri doc;
+                try {
+                    doc = DocumentsContract.createDocument(
+                            getContentResolver(), parent, mimeOf(name), name);
+                } catch (Exception e) {
+                    missing++;
+                    continue;
+                }
+                if (doc == null) {
+                    missing++;
+                    continue;
+                }
+                OutputStream os = null;
+                FileInputStream fis = null;
+                try {
+                    os = getContentResolver().openOutputStream(doc);
+                    if (os == null) {
+                        missing++;
+                        continue;
+                    }
+                    fis = new FileInputStream(src);
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = fis.read(buf)) != -1) os.write(buf, 0, n);
+                    copied++;
+                } catch (Exception e) {
+                    missing++;
+                } finally {
+                    try {
+                        if (fis != null) fis.close();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        if (os != null) os.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        deleteTree(tmp);
+        return new int[]{copied, missing};
+    }
+
+    /** 在解出来的文件里按文件名找（忽略大小写）。 */
+    private static File findFile(File[] files, String name) {
+        if (files == null) return null;
+        for (File f : files) {
+            if (f.isFile() && f.getName().equalsIgnoreCase(name)) return f;
+        }
+        return null;
+    }
+
+    /** 附件文件名：附件-对话名-第N轮-原文件名，长度可控，扩展名保留。 */
+    private static String attachName(String convTitle, ZipParser.Att a) {
+        String conv = convTitle == null || convTitle.trim().isEmpty()
+                ? L.t("对话总结") : convTitle.trim();
+        String prefix = "附件-" + conv + "-" + a.turn + "轮-";
+        String body = a.name.trim();
+        int max = 100;
+        if (prefix.length() + body.length() > max) {
+            int keep = Math.max(16, max - prefix.length());
+            int dot = body.lastIndexOf('.');
+            String ext = "";
+            String stem = body;
+            if (dot > 0 && body.length() - dot <= 8) {
+                ext = body.substring(dot);
+                stem = body.substring(0, dot);
+            }
+            if (stem.length() > Math.max(4, keep - ext.length())) {
+                stem = stem.substring(0, Math.max(4, keep - ext.length()));
+            }
+            body = stem + ext;
+        }
+        return sanitize(prefix + body, 140);
+    }
+
+    private static String mimeOf(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".txt") || n.endsWith(".md")) return "text/plain";
+        if (n.endsWith(".csv")) return "text/csv";
+        if (n.endsWith(".json")) return "application/json";
+        if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (n.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if (n.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        if (n.endsWith(".mp3")) return "audio/mpeg";
+        if (n.endsWith(".mp4")) return "video/mp4";
+        return "application/octet-stream";
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) deleteTree(k);
+        }
+        f.delete();
+    }
+
     private static String sanitize(String s) {
-        String t = s.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        if (t.length() > 60) t = t.substring(0, 60);
+        return sanitize(s, 60);
+    }
+
+    /** 控制字符和换行也要清掉：某些文件管理器遇到就建不出文件。 */
+    private static String sanitize(String s, int max) {
+        String t = s == null ? "" : s;
+        t = t.replaceAll("\\p{Cntrl}", " ");
+        t = t.replaceAll("[\\\\/:*?\"<>|]", "_");
+        t = t.replaceAll("\\s+", " ").trim();
+        while (t.startsWith(".")) t = t.substring(1);
+        if (t.length() > max) t = t.substring(0, max).trim();
         return t.isEmpty() ? L.t("对话总结") : t;
     }
 
@@ -611,6 +813,7 @@ public class MainActivity extends Activity {
         }
         summaryRunning = true;
         stopRequested = false;
+        Summarizer.CANCELLED = false;
         skippedSegCount = 0;
         partialSkipCount = 0;
         startBtn.setEnabled(false);
@@ -661,13 +864,21 @@ public class MainActivity extends Activity {
                 });
                 try {
                     String out = summarizeOne(c, idx, sel.size());
-                    results.add(new Result(dname, out));
+                    Result rr = new Result(dname, out);
+                    rr.src = c;
+                    results.add(rr);
                     runOnUiThread(() -> setConvProgressNow(idx, dname + L.t(" · 已完成"), 100));
                 } catch (StopRequested e) {
                     stopped = true;
                     runOnUiThread(() -> setConvProgressNow(idx, dname + L.t(" · 已停止"), 0));
                     break;
                 } catch (Exception e) {
+                    // 停止时正在跑的请求会被取消，这里抛的是普通异常，别记成失败
+                    if (stopRequested) {
+                        stopped = true;
+                        runOnUiThread(() -> setConvProgressNow(idx, dname + L.t(" · 已停止"), 0));
+                        break;
+                    }
                     failed++;
                     lastError = e.getMessage() == null ? L.t("未知错误") : e.getMessage();
                     final String shownError = lastError;
@@ -698,6 +909,7 @@ public class MainActivity extends Activity {
                                  String error, boolean stopped) {
         summaryRunning = false;
         stopRequested = false;
+        Summarizer.CANCELLED = false;
         startBtn.setEnabled(true);
         startBtn.setVisibility(View.VISIBLE);
         stopBtn.setVisibility(View.GONE);
@@ -729,8 +941,10 @@ public class MainActivity extends Activity {
         }
 
         if (stopped) {
-            progressText.setText(L.t("已停止 · 完成 ") + okCount + L.t(" 个，已完成的分段会保留，再点开始可继续")
-                    + extra);
+            // 「停止」就该停干净：丢掉分段缓存，下次点开始是全新一轮，不接上次的进度
+            partialSegments.clear();
+            progressText.setText(L.f(
+                    "已停止：完成 %d 个对话。本次分段进度已丢弃，再次开始会从头重新总结", okCount) + extra);
             toast(L.t("已停止"));
             return;
         }
@@ -750,13 +964,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 用户点了停止：只标记，当前这一段请求会先跑完。 */
+    /** 用户点了停止：立刻中断，不再保留续跑进度。 */
     private void requestStop() {
         if (!summaryRunning) return;
         stopRequested = true;
+        // 打断正在退避等待的重试，否则最长还要干等十几秒
+        Summarizer.CANCELLED = true;
         stopBtn.setEnabled(false);
         stopBtn.setText(L.t("正在停止…"));
-        progressText.setText(L.t("正在停止：当前这段请求跑完后就会停下，已完成的段落会保留"));
+        progressText.setText(L.t("正在停止：立即中断当前请求，本次进度不保留"));
     }
 
     /** 为每个待总结的对话建一行：名字 + 状态 + 自己的进度条。 */
@@ -1283,7 +1499,7 @@ public class MainActivity extends Activity {
         if (files.isEmpty()) return base;
         StringBuilder sb = new StringBuilder(base == null ? "" : base.trim());
         sb.append("\n\n---\n").append(L.t("【发给 AI 的文件】")).append("\n")
-                .append(L.f("这段对话里共找到 %d 个文件或图片；导出包一般不含文件本身，下面只有名称与类型。",
+                .append(L.f("这段对话里共找到 %d 个文件或图片，按发出的轮次排列；有文件本体的会一并导出到同一文件夹。",
                         files.size()))
                 .append("\n");
         int max = Math.min(files.size(), 60);

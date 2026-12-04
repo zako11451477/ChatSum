@@ -46,7 +46,7 @@ one TXT you paste into the first message of a new chat
 
 - **Reads real exports** — platform ZIPs, plain TXT/Markdown, JSON. Files that are not chat logs get rejected with a clear message.
 - **Size-driven segmentation** — conversations over 1 MB are split (5 segments by default, 2–100 configurable, exact number can be typed in); anything smaller is read in one pass, no splitting. Length limits can be set to unlimited.
-- **Stoppable and resumable** — hit stop mid-run; the current request finishes, finished segments are kept, and restarting picks up from there.
+- **Stop means stop** — hitting stop aborts the current request immediately and discards segmented progress; the next run starts over. Losing the network is different: finished segments are kept and you can resume once you're back online.
 - **Reasoning effort and web search** — optional `reasoning_effort` (low / medium / high) and `web_search_options`. Providers that don't accept them are detected, the field is dropped, and the request retried once.
 - **Bring your own search** — if your provider has no built-in search (DeepSeek, for one), point the app at a Tavily or generic Bearer search API with your own URL and key. Results are injected as context; a failed search never aborts the summary.
 - **One TXT per conversation** — select five conversations, get five files named after them (long-press a row to rename).
@@ -54,10 +54,21 @@ one TXT you paste into the first message of a new chat
 - **Speaking-style extraction** — pulls catchphrases, forms of address, and verbal tics into a separate section.
 - **Only the offender leaves the table** — if a segment is refused or filtered, the app first asks the model to keep what it can neutrally and skip only the unreadable lines. If that still fails, the segment is split by turn and retried turn by turn; a failing turn is split again by sentence. What finally gets dropped is the one or two lines that truly cannot pass — everything else in the same segment is still summarized in full, and the skipped turns are marked in the TXT.
 - **Roleplay kept intact** — character settings, forms of address, relationships, scenes and plot progression stay as they are, instead of being flattened into "the two did some roleplay". Real-world talk in the same part is written up separately.
-- **Attachment list** — optionally appends which file or image was sent in which turn (name and type only). Export packs rarely contain the files themselves.
+- **Attachments exported as files** — any attachment whose body is actually inside the ZIP is copied out as `attachment-title-turnN-filename`; ones that exist only as a name (most export packs) are listed by turn at the end of the TXT.
 - **Thinking blocks optional** — `THINK` / `<think>` reasoning is skipped by default. You can include it, with an explicit instruction to use it only for understanding intent — it is usually self-correction and inner monologue, and tends to leak "considered but never done" into the summary.
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
 - **Local-first** — files are parsed on-device. No account, no telemetry, no ads.
+
+## What's new in v2.16
+
+| Change | Detail |
+| --- | --- |
+| Stop actually stops | Aborts the request and drops segmented progress; the next run starts from scratch |
+| Attachments as files | Attachment bodies inside the ZIP are copied out; only name-only ones fall back to a list |
+| Stop interrupts retries | Backoff is checked in 150 ms slices, so stop no longer waits out the whole delay |
+| Smarter retries | Honours `Retry-After`, adds jitter, and retries DNS failures only once |
+| Readable error details | Response bodies are read as bytes, so multi-line provider messages stay multi-line |
+| Fewer false moderation hits | A 403 mentioning only `safety` is no longer treated as a content block |
 
 ## What's new in v2.15
 

@@ -3,9 +3,8 @@ package com.jiehua.app;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.ConnectException;
@@ -17,12 +16,40 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import java.util.Random;
 
 /** OpenAI 兼容接口调用（chat/completions），以及部分供应商的余额查询。 */
 class Summarizer {
 
     private static final int MAX_ATTEMPTS = 4; // 首次请求 + 3 次重试
     private static final long[] RETRY_DELAYS_MS = {2000, 5000, 10000};
+    private static final Random RAND = new Random();
+
+    /**
+     * 用户点了「停止」后置真。重试等待期间会按 150ms 分片检查，收到就立刻放弃，
+     * 不再把剩下的退避时间睡完。每次开始总结时由界面置回 false。
+     */
+    static volatile boolean CANCELLED = false;
+
+    private static void checkCancelled() throws Exception {
+        if (CANCELLED) throw new Exception("请求已取消");
+    }
+
+    /** 可被「停止」打断的等待：sleep 整段会让用户干等十几秒。 */
+    private static void sleepCancellable(long ms) throws Exception {
+        long left = Math.max(0, ms);
+        while (left > 0) {
+            checkCancelled();
+            long step = Math.min(150, left);
+            try {
+                Thread.sleep(step);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new Exception("请求已取消", ie);
+            }
+            left -= step;
+        }
+    }
 
     /** 网络断开、DNS 失败、超时或 5xx 连续重试后仍失败。 */
     static class NetworkException extends Exception {
@@ -624,10 +651,16 @@ class Summarizer {
                 int code = ((HttpException) cur).code;
                 if (code != 400 && code != 403 && code != 422) return false;
                 String m = cur.getMessage() == null ? "" : cur.getMessage().toLowerCase(Locale.ROOT);
-                return m.contains("content_filter") || m.contains("content policy")
+                if (m.contains("content_filter") || m.contains("content policy")
                         || m.contains("content_policy") || m.contains("moderation")
-                        || m.contains("safety") || m.contains("responsible")
-                        || m.contains("敏感") || m.contains("违规") || m.contains("审核");
+                        || m.contains("responsible") || m.contains("敏感")
+                        || m.contains("违规") || m.contains("审核")) {
+                    return true;
+                }
+                // 光有 safety 不能算：账号被风控时也会回 "safety system"，
+                // 那种情况去逐段抢救等于白烧 40 次请求，这里要求同时出现内容类关键词
+                return m.contains("safety") && (m.contains("content") || m.contains("policy")
+                        || m.contains("filter") || m.contains("moderation"));
             }
             cur = cur.getCause();
         }
@@ -670,23 +703,27 @@ class Summarizer {
                                   RetryListener listener) throws Exception {
         Exception last = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            checkCancelled();
             try {
                 return requestOnce(method, url, key, body);
             } catch (Exception e) {
                 if (!isRetryable(e)) throw e;
                 last = e;
                 if (attempt >= MAX_ATTEMPTS) break;
+                // DNS 解析不出来是本地网络问题，再等两轮也一样，只多试一次
+                if (e instanceof UnknownHostException && attempt >= 2) break;
 
                 long delay = RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)];
+                // 服务商给了 Retry-After 就照它说的等，别用固定 2/5/10 秒硬撞限流
+                if (e instanceof HttpException) {
+                    long ra = ((HttpException) e).retryAfterMs;
+                    if (ra > 0) delay = Math.min(30000, ra);
+                }
+                delay += (long) (delay * 0.25 * RAND.nextDouble()); // 抖动，避免多设备同一秒重试
                 if (listener != null) {
                     listener.onRetry(attempt, MAX_ATTEMPTS - 1, delay, retryReason(e));
                 }
-                try {
-                    Thread.sleep(delay);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    throw new Exception("请求已取消", ie);
-                }
+                sleepCancellable(delay);
             }
         }
 
@@ -724,7 +761,7 @@ class Summarizer {
             int code = conn.getResponseCode();
             InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
             String resp = readAll(in);
-            if (code >= 400) throw new HttpException(code, resp);
+            if (code >= 400) throw new HttpException(code, resp, retryAfterMs(conn.getHeaderField("Retry-After")));
             return resp;
         } finally {
             if (conn != null) conn.disconnect();
@@ -809,11 +846,25 @@ class Summarizer {
 
     private static String readAll(InputStream in) throws Exception {
         if (in == null) return "";
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line);
-            return sb.toString();
+        // 按字节读：readLine 会把错误详情里的换行全吃掉，服务商那几行说明挤成一行没法看
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    /** Retry-After 可能是秒数，也可能是 HTTP 日期；只认秒数，其余交给默认退避。 */
+    private static long retryAfterMs(String v) {
+        if (v == null) return 0;
+        String s = v.trim();
+        if (s.isEmpty()) return 0;
+        try {
+            long sec = Long.parseLong(s);
+            if (sec < 0 || sec > 120) return 0;
+            return sec * 1000L;
+        } catch (NumberFormatException ignored) {
+            return 0;
         }
     }
 
@@ -825,10 +876,17 @@ class Summarizer {
 
     private static class HttpException extends Exception {
         final int code;
+        /** 服务商要求的等待时间（毫秒），0 表示没说。 */
+        final long retryAfterMs;
 
         HttpException(int code, String body) {
+            this(code, body, 0);
+        }
+
+        HttpException(int code, String body, long retryAfterMs) {
             super(httpMessage(code, body));
             this.code = code;
+            this.retryAfterMs = retryAfterMs;
         }
 
         private static String httpMessage(int code, String body) {

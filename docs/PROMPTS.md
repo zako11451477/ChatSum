@@ -391,7 +391,7 @@ kind 取 conversation / metadata / unknown；confidence 是 0~1 的小数。
 | `--- 【新对话迁移说明】 以下附加区块来自原对话的最终生效分支，可作为新对话的背景与延续要求。` | `MainActivity.appendMigrationSections()` | 风格/用户信息区块的抬头 |
 | `【用户信息、偏好与计划】 提取失败：…` | 同上 | 提取失败时的降级文本 |
 | `【AI 说话风格】 提取失败：…` | 同上 | 同上 |
-| `【发给 AI 的文件】` + 逐条「第 %d 轮 · 用户 · 文件名（类型）」 | `MainActivity.appendAttachmentList()` / `ZipParser.extractAttachments()` | 发给 AI 的附件清单，本地扫描导出 JSON 得到，不额外请求模型 |
+| `【发给 AI 的文件】` + 逐条「第 %d 轮 · 用户 · 文件名（类型）」 | `MainActivity.appendAttachmentList()` / `ZipParser.extractAttachments()` | 发给 AI 的附件清单，本地扫描导出 JSON 得到，不额外请求模型；有文件本体的会由 `ZipAttachments` 另存为独立文件 |
 | `【本段跳过】第 %s 轮没能总结，其余内容已完整保留。` | `MainActivity.salvageByTurn()` | 段内按轮抢救后仍丢了几轮 |
 | `（本轮另有 %d 处无法归纳，其余内容已保留）` | `MainActivity.salvagePiece()` | 单轮再按句切分后仍有小段被拒 |
 
