@@ -10,8 +10,8 @@ android {
         applicationId 'com.jiehua.app'
         minSdk 24
         targetSdk 36
-        versionCode 20
-        versionName '2.16'
+        versionCode 21
+        versionName '2.17'
     }
 }
 // 零第三方依赖：原生组件 + 系统内置 org.json / java.util.zip / HttpURLConnection

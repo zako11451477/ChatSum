@@ -59,6 +59,20 @@ one TXT you paste into the first message of a new chat
 - **Bring your own key** — DeepSeek, OpenAI, or any compatible endpoint. Multiple named profiles (e.g. "Xiaomi MiMo") with separate base URL / key / model.
 - **Local-first** — files are parsed on-device. No account, no telemetry, no ads.
 
+## What's new in v2.17
+
+A UI pass to match Android 16's Material 3 Expressive, plus the remaining rough edges from 2.16.
+
+| Change | Detail |
+| --- | --- |
+| New look | 28 dp cards, a gradient hero card, wavy progress indicators, circular check marks, springy press states, tighter display type |
+| Real edge-to-edge | Handles Android 15/16 forced edge-to-edge; status bar, gesture bar and cutout no longer overlap content |
+| Progress survives restarts | Finished segments are written to private storage, so a killed app can still resume instead of losing them |
+| Leaving stops the run | Pressing back aborts the in-flight request instead of quietly spending your API budget off-screen |
+| Follows redirects | 301/302/307/308 are followed up to three hops, and HTTPS is never downgraded to HTTP |
+| Full attachment list | Up to 300 entries; the old 60-line cap hid the names entirely |
+| No silent duplicate names | Existing files in the target folder get a `(2)` suffix instead of the system quietly renaming |
+
 ## What's new in v2.16
 
 | Change | Detail |

@@ -2,26 +2,27 @@ package com.jiehua.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -60,8 +61,12 @@ public class MainActivity extends Activity {
     private final ArrayList<ZipParser.Conv> convs = new ArrayList<>();
     private final ArrayList<Result> results = new ArrayList<>();
     private final HashMap<String, ArrayList<String>> partialSegments = new HashMap<>();
+    /** 本轮总结用到的缓存键：停止时只清这些，别把别的对话的进度一起抹掉。 */
+    private final HashSet<String> runKeys = new HashSet<>();
     private volatile boolean summaryRunning;
     private volatile boolean stopRequested;
+    /** 界面已经销毁：后台线程回来时就别再碰控件了。 */
+    private volatile boolean activityGone;
     /** 上传的压缩包，导出附件时要用它二次读取（第一次解析只读了 JSON）。 */
     private Uri lastZipUri;
     private boolean lastWasZip;
@@ -73,13 +78,13 @@ public class MainActivity extends Activity {
     private int salvageBudget;
     private BaseAdapter adapter;
     private TextView uploadInfo, progressText, emptyHint, setupBanner, stageText;
-    private ProgressBar bar, stageBar;
+    private WaveProgress bar, stageBar;
     private EditText fileName;
     private Button startBtn, aiBtn, stopBtn;
     private LinearLayout convProgBox;
     private LinearLayout exportCard;
     private final ArrayList<TextView> convLabels = new ArrayList<>();
-    private final ArrayList<ProgressBar> convBars = new ArrayList<>();
+    private final ArrayList<WaveProgress> convBars = new ArrayList<>();
     private String appliedTheme;
     private String appliedWallPath;
     private String appliedLang;
@@ -94,43 +99,45 @@ public class MainActivity extends Activity {
         appliedWallPath = prefs.wallPath;
         appliedLang = prefs.lang;
 
-        getWindow().setStatusBarColor(p.bg);
-        getWindow().setNavigationBarColor(p.bg);
-        if (!p.night) {
-            int flags = 0;
-            if (Build.VERSION.SDK_INT >= 23) flags |= 0x00002000;
-            if (Build.VERSION.SDK_INT >= 26) flags |= 0x00000010;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        // 上一次「停止」留下的取消标记不能带进新界面，否则 AI 分析会立刻报「请求已取消」
+        Summarizer.CANCELLED = false;
 
-        final int pad = Ui.dp(this, 20);
+        // 磁盘上的分段进度：App 被杀掉之后也能接着上次继续
+        SegStore.load(this, partialSegments);
+
+        // Android 15+ 强制 edge-to-edge，这里主动声明并自己处理系统栏内边距，
+        // 免得标题被状态栏压住、底部按钮被手势条盖住。
+        applySystemBars();
+
+        final int pad = Ui.dp(this, 18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.wallpaper == 0 ? p.bg : 0x00000000);
         root.setPadding(pad, pad, pad, pad);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
-                    pad, pad + insets.getSystemWindowInsetBottom());
+            int[] bars = Ui.systemInsets(insets);
+            v.setPadding(pad, pad + bars[0], pad, pad + bars[1]);
             return insets;
         });
 
         LinearLayout header = Ui.row(this);
-        TextView title = Ui.text(this, L.t("对话总结"), 26, p.textPrimary);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        TextView title = Ui.display(this, L.t("对话总结"), p.textPrimary);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView settings = Ui.text(this, L.t("高级设置"), 15, p.primary);
-        settings.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        Button settings = Ui.button(this, L.t("高级设置"), p.funcBg, p.funcText, p.ripple);
+        settings.setTextSize(13);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        header.addView(settings);
+        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 40));
+        setLp.leftMargin = Ui.dp(this, 10);
+        header.addView(settings, setLp);
         root.addView(header);
 
         // 未配置 API 时的提示条：点一下回到设置向导
         setupBanner = Ui.text(this, L.t("还没有配置 API Key，点这里完成设置 →"), 13, p.primary);
         setupBanner.setGravity(Gravity.CENTER);
-        setupBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        setupBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
         GradientDrawable bannerBg = new GradientDrawable();
         bannerBg.setColor(Theme.withAlpha(p.primary, 0x1C));
-        bannerBg.setCornerRadius(Ui.dp(this, 14));
+        bannerBg.setCornerRadius(Ui.dp(this, 18));
         setupBanner.setBackground(bannerBg);
         setupBanner.setOnClickListener(v ->
                 startActivity(new Intent(this, SetupWizardActivity.class)));
@@ -141,37 +148,43 @@ public class MainActivity extends Activity {
         listView.setDividerHeight(0);
         listView.setBackgroundColor(0x00000000);
         listView.setClipToPadding(false);
+        listView.setVerticalScrollBarEnabled(false);
 
         // ---------- header：上传卡片 + AI 分析 + 列表标题 ----------
         LinearLayout headerView = new LinearLayout(this);
         headerView.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout uploadCard = Ui.card(this, p.digitBg);
-        uploadCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        TypedValue tv = new TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
-        uploadCard.setForeground(getDrawable(tv.resourceId));
+        LinearLayout uploadCard = Ui.hero(this, p.primaryContainer, p.tertiaryContainer);
+        uploadCard.setForeground(null);
         uploadCard.setOnClickListener(v -> selectZip());
-        TextView upTitle = Ui.title(this, L.t("上传对话文件"), p.textPrimary);
-        upTitle.setTextSize(20);
-        upTitle.setGravity(Gravity.CENTER);
+        Ui.pressSpring(uploadCard);
+        TextView upTitle = Ui.headline(this, L.t("上传对话文件"), p.onPrimaryContainer);
         uploadCard.addView(upTitle);
         TextView upSub = Ui.text(this,
-                L.t("支持 zip / txt / json，点击选择文件"), 13, p.textSecondary);
-        upSub.setGravity(Gravity.CENTER);
+                L.t("支持 zip / txt / json，点击选择文件"), 13,
+                Theme.withAlpha(p.onPrimaryContainer, 0xC4));
         upSub.setPadding(0, Ui.dp(this, 6), 0, 0);
         uploadCard.addView(upSub);
-        uploadInfo = Ui.text(this, L.t("尚未选择文件"), 12, p.primary);
-        uploadInfo.setGravity(Gravity.CENTER);
-        uploadInfo.setPadding(0, Ui.dp(this, 10), 0, 0);
-        uploadCard.addView(uploadInfo);
-        headerView.addView(uploadCard, Ui.margins(0, Ui.dp(this, 16), 0, 0));
+
+        LinearLayout upRow = Ui.row(this);
+        upRow.setPadding(0, Ui.dp(this, 16), 0, 0);
+        TextView pick = Ui.chip(this, L.t("选择文件"), p.primary, p.onPrimary);
+        upRow.addView(pick);
+        uploadInfo = Ui.text(this, L.t("尚未选择文件"), 12, p.onPrimaryContainer);
+        uploadInfo.setSingleLine(true);
+        uploadInfo.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        infoLp.leftMargin = Ui.dp(this, 12);
+        upRow.addView(uploadInfo, infoLp);
+        uploadCard.addView(upRow);
+
+        headerView.addView(uploadCard, Ui.margins(0, Ui.dp(this, 18), 0, 0));
 
         aiBtn = Ui.button(this, L.t("AI 分析文件结构（提高读取准确度）"), p.opBg, p.opText, p.ripple);
         aiBtn.setTextSize(14);
         aiBtn.setOnClickListener(v -> aiAnalyze());
         LinearLayout.LayoutParams aiLp = Ui.margins(0, Ui.dp(this, 12), 0, 0);
-        aiLp.height = Ui.dp(this, 46);
+        aiLp.height = Ui.dp(this, 48);
         headerView.addView(aiBtn, aiLp);
 
         LinearLayout listHeader = Ui.row(this);
@@ -179,8 +192,9 @@ public class MainActivity extends Activity {
         listHeader.addView(Ui.title(this, L.t("文件解析结果 · 选择要总结的对话"), p.textPrimary),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         TextView selectAll = Ui.text(this, L.t("全选 / 全不选"), 13, p.primary);
-        selectAll.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        selectAll.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), 0, Ui.dp(this, 6));
         selectAll.setOnClickListener(v -> toggleAll());
+        Ui.pressSpring(selectAll);
         listHeader.addView(selectAll);
         headerView.addView(listHeader);
 
@@ -199,31 +213,36 @@ public class MainActivity extends Activity {
         // ---------- footer：开始按钮 + 进度 + 导出 ----------
         LinearLayout footerView = new LinearLayout(this);
         footerView.setOrientation(LinearLayout.VERTICAL);
+        footerView.setPadding(0, 0, 0, Ui.dp(this, 12));
 
         startBtn = Ui.button(this, L.t("点击开始总结对话"), p.primary, p.onPrimary, p.ripple);
         startBtn.setOnClickListener(v -> startSummary());
-        LinearLayout.LayoutParams startLp = Ui.margins(0, Ui.dp(this, 16), 0, 0);
-        startLp.height = Ui.dp(this, 56);
+        LinearLayout.LayoutParams startLp = Ui.margins(0, Ui.dp(this, 18), 0, 0);
+        startLp.height = Ui.dp(this, 58);
         footerView.addView(startBtn, startLp);
 
         // 停止按钮：与开始按钮占同一位置，只在总结进行时显示
-        stopBtn = Ui.button(this, L.t("停止总结"), p.opBg, 0xFFE5484D, p.ripple);
+        stopBtn = Ui.button(this, L.t("停止总结"),
+                Theme.withAlpha(Dlg.dangerColor(p.night), p.night ? 0x22 : 0x14),
+                Dlg.dangerColor(p.night), p.ripple);
         stopBtn.setOnClickListener(v -> requestStop());
         stopBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams stopLp = Ui.margins(0, Ui.dp(this, 16), 0, 0);
-        stopLp.height = Ui.dp(this, 56);
+        LinearLayout.LayoutParams stopLp = Ui.margins(0, Ui.dp(this, 18), 0, 0);
+        stopLp.height = Ui.dp(this, 58);
         footerView.addView(stopBtn, stopLp);
 
-        // 总进度：所有已勾选对话的完成比例
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        // 总进度：所有已勾选对话的完成比例（M3 Expressive 波浪条）
+        bar = new WaveProgress(this);
+        bar.setColors(p.primary, Theme.withAlpha(p.primary, 0x22));
         bar.setVisibility(View.GONE);
-        footerView.addView(bar, Ui.margins(0, Ui.dp(this, 12), 0, 0));
+        footerView.addView(bar, Ui.margins(0, Ui.dp(this, 14), 0, 0));
 
         // 阶段：文字在前（写明这一步在干什么 + xx/xx），条形在后
         stageText = Ui.text(this, "", 12, p.primary);
         stageText.setVisibility(View.GONE);
         footerView.addView(stageText, Ui.margins(0, Ui.dp(this, 10), 0, 0));
-        stageBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        stageBar = new WaveProgress(this);
+        stageBar.setColors(p.primary, Theme.withAlpha(p.primary, 0x22));
         stageBar.setVisibility(View.GONE);
         footerView.addView(stageBar, Ui.margins(0, Ui.dp(this, 6), 0, 0));
 
@@ -235,13 +254,14 @@ public class MainActivity extends Activity {
 
         progressText = Ui.text(this, "", 12, p.textSecondary);
         progressText.setVisibility(View.GONE);
+        progressText.setLineSpacing(Ui.dp(this, 2), 1.25f);
         footerView.addView(progressText, Ui.margins(0, Ui.dp(this, 8), 0, 0));
 
-        exportCard = Ui.card(this, p.digitBg);
+        exportCard = Ui.card(this, p.digitBg, p.outline);
         exportCard.setVisibility(View.GONE); // 没总结完就没东西可导，先不占位
         exportCard.addView(Ui.title(this, L.t("导出总结对话 TXT（一个对话一个文件）"), p.textPrimary));
         exportCard.addView(Ui.text(this, L.t("压缩包里能找到的附件会一并复制到同一个文件夹。"),
-                12, p.textSecondary), Ui.margins(0, Ui.dp(this, 4), 0, 0));
+                12, p.textSecondary), Ui.margins(0, Ui.dp(this, 6), 0, 0));
         LinearLayout exportRow = Ui.row(this);
         exportRow.setPadding(0, Ui.dp(this, 14), 0, 0);
         fileName = Ui.input(this, L.t("文件名前缀（留空则直接用对话名）"), p.bg, p.textPrimary, p.textSecondary);
@@ -251,9 +271,9 @@ public class MainActivity extends Activity {
         exportRow.addView(ext);
         Button saveBtn = Ui.button(this, L.t("保存到"), p.opBg, p.opText, p.ripple);
         saveBtn.setOnClickListener(v -> exportTxt());
-        exportRow.addView(saveBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 48)));
+        exportRow.addView(saveBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 50)));
         exportCard.addView(exportRow);
-        footerView.addView(exportCard, Ui.margins(0, Ui.dp(this, 16), 0, Ui.dp(this, 8)));
+        footerView.addView(exportCard, Ui.margins(0, Ui.dp(this, 18), 0, Ui.dp(this, 8)));
 
         listView.addFooterView(footerView, null, false);
 
@@ -264,9 +284,22 @@ public class MainActivity extends Activity {
         setContentView(Ui.withWallpaper(this, Ui.shell(this, root, p.bg, prefs.wallpaper != 0),
                 Theme.wallpaperDrawable(this, prefs), p.bg, p.night));
 
+        Ui.entrance(header, 0);
+        Ui.entrance(uploadCard, 40);
+        Ui.entrance(aiBtn, 80);
+        Ui.entrance(startBtn, 80);
+
         if (!prefs.wizardDone) {
             startActivity(new Intent(this, SetupWizardActivity.class));
         }
+    }
+
+    /**
+     * Android 15 起系统强制 edge-to-edge，setStatusBarColor 也变成了空操作。
+     * 统一在 API 30+ 走 WindowInsetsController，低版本退回旧接口。
+     */
+    private void applySystemBars() {
+        Ui.systemBars(this, p);
     }
 
     @Override
@@ -285,6 +318,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        // 用户真的退出了（back / 划掉），就立刻掐断后台请求：
+        // 否则界面没了，请求还在烧钱，结果写进一个已经销毁的 Activity。
+        // 主题切换、语言切换会走 recreate()，那种情况要继续跑。
+        if (summaryRunning && !isChangingConfigurations()) {
+            stopRequested = true;
+            Summarizer.CANCELLED = true;
+            Summarizer.cancelActive();
+            clearRunProgress();
+        }
+        activityGone = true;
         if (summaryRunning) {
             SummaryKeepAliveService.stop(this);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -398,6 +441,8 @@ public class MainActivity extends Activity {
 
     /** 一个对话一个 txt，批量写入用户选择的文件夹（原生 DocumentsContract）。 */
     private void exportToFolder(Uri treeUri) {
+        // 先拍个快照：导出期间用户可能又点了一次开始，results 会被清空重建
+        final ArrayList<Result> snapshot = new ArrayList<>(results);
         new Thread(() -> {
             int ok = 0;
             int attCopied = 0;
@@ -405,13 +450,15 @@ public class MainActivity extends Activity {
             try {
                 Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri));
+                // 目标文件夹里已有的名字先收进来：上次导过的同名文件不该再被系统悄悄改成「(1)」
+                HashSet<String> used = folderNames(treeUri);
                 String prefix = fileName.getText().toString().trim();
-                for (Result r : results) {
+                for (Result r : snapshot) {
                     // 一个对话一个文件，文件名直接用这个对话的名字（可在列表里长按改）
                     String base = r.title == null || r.title.trim().isEmpty()
                             ? L.t("对话总结") : r.title.trim();
                     String name = prefix.isEmpty() ? base : prefix + " - " + base;
-                    name = sanitize(name) + ".txt";
+                    name = uniqueName(used, sanitize(name) + ".txt");
                     Uri doc = DocumentsContract.createDocument(getContentResolver(), parent, "text/plain", name);
                     if (doc == null) continue;
                     OutputStream os = getContentResolver().openOutputStream(doc);
@@ -423,7 +470,7 @@ public class MainActivity extends Activity {
                 }
                 // 附件：把压缩包里真有本体的文件也一并拷出来，不只是列个名字
                 if (prefs.exportAttachments && lastWasZip && lastZipUri != null && !results.isEmpty()) {
-                    int[] res = exportAttachments(parent);
+                    int[] res = exportAttachments(parent, used, snapshot);
                     attCopied = res[0];
                     attMissing = res[1];
                 }
@@ -459,10 +506,10 @@ public class MainActivity extends Activity {
      *
      * @return {成功复制的个数, 只有名字找不到本体的个数}
      */
-    private int[] exportAttachments(Uri parent) {
+    private int[] exportAttachments(Uri parent, HashSet<String> used, ArrayList<Result> snapshot) {
         LinkedHashMap<Result, ArrayList<ZipParser.Att>> perConv = new LinkedHashMap<>();
         HashSet<String> wanted = new HashSet<>();
-        for (Result r : results) {
+        for (Result r : snapshot) {
             if (r.src == null) continue;
             ArrayList<ZipParser.Att> list = ZipParser.attachmentList(r.src.text);
             if (list.isEmpty()) continue;
@@ -488,7 +535,7 @@ public class MainActivity extends Activity {
         int copied = 0;
         int missing = 0;
         File[] files = tmp.listFiles();
-        for (Result r : results) {
+        for (Result r : snapshot) {
             ArrayList<ZipParser.Att> list = perConv.get(r);
             if (list == null) continue;
             for (ZipParser.Att a : list) {
@@ -501,7 +548,7 @@ public class MainActivity extends Activity {
                     missing++;
                     continue;
                 }
-                String name = attachName(r.title, a);
+                String name = uniqueName(used, attachName(r.title, a));
                 Uri doc;
                 try {
                     doc = DocumentsContract.createDocument(
@@ -543,6 +590,42 @@ public class MainActivity extends Activity {
         }
         deleteTree(tmp);
         return new int[]{copied, missing};
+    }
+
+    /** 目标文件夹里已有的文件名（小写）。用于避免重名文件被系统自动改成「(1)」而用户不知道。 */
+    private HashSet<String> folderNames(Uri treeUri) {
+        HashSet<String> set = new HashSet<>();
+        try {
+            String parentId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+            try (Cursor c = getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String n = c.getString(0);
+                    if (n != null && !n.trim().isEmpty()) {
+                        set.add(n.trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 少数文件提供方不支持查询子项，退回「只在本次导出内去重」
+        }
+        return set;
+    }
+
+    /** 重名就加 (2)、(3)……并在本次导出里继续占位，两个同名对话也不会互相覆盖。 */
+    private static String uniqueName(HashSet<String> used, String name) {
+        if (used == null || name == null || name.isEmpty()) return name;
+        if (used.add(name.toLowerCase(Locale.ROOT))) return name;
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; i < 1000; i++) {
+            String cand = stem + " (" + i + ")" + ext;
+            if (used.add(cand.toLowerCase(Locale.ROOT))) return cand;
+        }
+        return name;
     }
 
     /** 在解出来的文件里按文件名找（忽略大小写）。 */
@@ -645,6 +728,7 @@ public class MainActivity extends Activity {
             return;
         }
         aiBtn.setEnabled(false);
+        Summarizer.CANCELLED = false;
         progressText.setVisibility(View.VISIBLE);
         progressText.setText(L.t("AI 正在分析 zip 结构…"));
         new Thread(() -> {
@@ -816,6 +900,7 @@ public class MainActivity extends Activity {
         Summarizer.CANCELLED = false;
         skippedSegCount = 0;
         partialSkipCount = 0;
+        runKeys.clear();
         startBtn.setEnabled(false);
         startBtn.setVisibility(View.GONE);
         aiBtn.setEnabled(false);
@@ -907,6 +992,7 @@ public class MainActivity extends Activity {
 
     private void finishSummaryUi(int okCount, int failedCount, boolean networkAborted,
                                  String error, boolean stopped) {
+        if (activityGone) return;
         summaryRunning = false;
         stopRequested = false;
         Summarizer.CANCELLED = false;
@@ -941,8 +1027,8 @@ public class MainActivity extends Activity {
         }
 
         if (stopped) {
-            // 「停止」就该停干净：丢掉分段缓存，下次点开始是全新一轮，不接上次的进度
-            partialSegments.clear();
+            // 「停止」就该停干净：丢掉本轮分段缓存，下次点开始是全新一轮，不接上次的进度
+            clearRunProgress();
             progressText.setText(L.f(
                     "已停止：完成 %d 个对话。本次分段进度已丢弃，再次开始会从头重新总结", okCount) + extra);
             toast(L.t("已停止"));
@@ -968,8 +1054,9 @@ public class MainActivity extends Activity {
     private void requestStop() {
         if (!summaryRunning) return;
         stopRequested = true;
-        // 打断正在退避等待的重试，否则最长还要干等十几秒
+        // 真正掐断在途请求，并让退避等待立刻返回，而不是等读超时
         Summarizer.CANCELLED = true;
+        Summarizer.cancelActive();
         stopBtn.setEnabled(false);
         stopBtn.setText(L.t("正在停止…"));
         progressText.setText(L.t("正在停止：立即中断当前请求，本次进度不保留"));
@@ -990,10 +1077,11 @@ public class MainActivity extends Activity {
             tv.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(tv);
 
-            ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            WaveProgress pb = new WaveProgress(this);
             pb.setMax(100);
-            pb.setProgress(0);
-            row.addView(pb, Ui.margins(0, Ui.dp(this, 4), 0, 0));
+            pb.setColors(p.primary, Theme.withAlpha(p.primary, 0x22));
+            pb.setProgress(0, false);
+            row.addView(pb, Ui.margins(0, Ui.dp(this, 6), 0, 0));
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = Ui.dp(this, 10);
@@ -1006,7 +1094,7 @@ public class MainActivity extends Activity {
     /** 必须在主线程调用。 */
     private void setConvProgressNow(int i, String label, int pct) {
         if (i < 0 || i >= convBars.size()) return;
-        convBars.get(i).setProgress(Math.max(0, Math.min(100, pct)));
+        convBars.get(i).setProgress(Math.max(0, Math.min(100, pct)), true);
         convLabels.get(i).setText(label);
     }
 
@@ -1368,7 +1456,7 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception e) {
                     if (!summaries.isEmpty()) {
-                        partialSegments.put(cacheKey, new ArrayList<>(summaries));
+                        cacheSegments(cacheKey, summaries);
                     }
                     String resume = summaries.isEmpty() ? ""
                             : L.t("。已完成 ") + summaries.size() + L.t(" 段并保留，网络恢复后再次点击开始可续跑");
@@ -1381,6 +1469,7 @@ public class MainActivity extends Activity {
             setConvProgress(idx, dname + " · " + L.t("第 ") + (j + 1) + "/" + segTotal + L.t(" 段"),
                     ((j + 1) * 80) / Math.max(1, segTotal));
             partialSegments.put(cacheKey, new ArrayList<>(summaries));
+            SegStore.put(this, cacheKey, summaries);
         }
 
         String base;
@@ -1430,13 +1519,35 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        partialSegments.remove(cacheKey);
+        dropSegments(cacheKey);
         if (!skipped.isEmpty()) {
             base = base.trim() + "\n\n---\n" + L.f(
                     "【跳过说明】第 %s 段被服务商内容审核拦截，未能总结；其余段落已完整保留。",
                     rangeText(skipped));
         }
         return appendExtras(c, base, idx, total);
+    }
+
+    /** 分段进度：内存 + 磁盘各存一份，App 被系统回收后还能接上。 */
+    private void cacheSegments(String key, ArrayList<String> summaries) {
+        if (summaries == null || summaries.isEmpty()) return;
+        partialSegments.put(key, new ArrayList<>(summaries));
+        runKeys.add(key);
+        SegStore.put(this, key, summaries);
+    }
+
+    /** 只清本轮写过的进度，别的对话留在磁盘上的仍可续跑。 */
+    private void clearRunProgress() {
+        for (String k : runKeys) {
+            partialSegments.remove(k);
+            SegStore.remove(this, k);
+        }
+        runKeys.clear();
+    }
+
+    private void dropSegments(String key) {
+        partialSegments.remove(key);
+        SegStore.remove(this, key);
     }
 
     /** 逐段拼接：合并失败或用户关掉合并时使用。 */
@@ -1502,7 +1613,8 @@ public class MainActivity extends Activity {
                 .append(L.f("这段对话里共找到 %d 个文件或图片，按发出的轮次排列；有文件本体的会一并导出到同一文件夹。",
                         files.size()))
                 .append("\n");
-        int max = Math.min(files.size(), 60);
+        // 以前只列 60 条，超出的连名字都看不到；现在按解析上限全列出来
+        int max = Math.min(files.size(), 300);
         for (int i = 0; i < max; i++) {
             sb.append("- ").append(files.get(i)).append("\n");
         }
@@ -1657,9 +1769,22 @@ public class MainActivity extends Activity {
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             final ZipParser.Conv conv = convs.get(position);
+
+            LinearLayout wrap = new LinearLayout(MainActivity.this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setPadding(0, 0, 0, Ui.dp(MainActivity.this, 8));
+
             LinearLayout row = Ui.row(MainActivity.this);
-            row.setPadding(Ui.dp(MainActivity.this, 4), Ui.dp(MainActivity.this, 12),
-                    Ui.dp(MainActivity.this, 4), Ui.dp(MainActivity.this, 12));
+            row.setPadding(Ui.dp(MainActivity.this, 16), Ui.dp(MainActivity.this, 14),
+                    Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 14));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(conv.selected
+                    ? Theme.blend(p.primary, p.digitBg, p.night ? 0.80f : 0.88f)
+                    : p.digitBg);
+            bg.setCornerRadius(Ui.dp(MainActivity.this, 20));
+            bg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)), p.outline);
+            row.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(p.ripple), bg, null));
 
             LinearLayout col = new LinearLayout(MainActivity.this);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -1671,24 +1796,37 @@ public class MainActivity extends Activity {
                     conv.fileName + " · " + ZipParser.fmtSize(conv.size), 12, p.textSecondary);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
-            sub.setPadding(0, Ui.dp(MainActivity.this, 4), 0, 0);
+            sub.setPadding(0, Ui.dp(MainActivity.this, 5), 0, 0);
             col.addView(sub);
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            final CheckBox cb = new CheckBox(MainActivity.this);
-            cb.setChecked(conv.selected);
-            cb.setClickable(false);
-            cb.setFocusable(false);
-            row.addView(cb);
+            final CheckDot dot = new CheckDot(MainActivity.this);
+            dot.setColors(p.primary, Theme.blend(p.textSecondary, p.digitBg, 0.30f), p.onPrimary);
+            dot.setChecked(conv.selected, false);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                    Ui.dp(MainActivity.this, 26), Ui.dp(MainActivity.this, 26));
+            dotLp.leftMargin = Ui.dp(MainActivity.this, 10);
+            row.addView(dot, dotLp);
+
+            wrap.addView(row);
             row.setOnClickListener(v -> {
                 conv.selected = !conv.selected;
-                cb.setChecked(conv.selected);
+                dot.setChecked(conv.selected, true);
+                // 选中态的底色要跟着变，直接重绘这一行
+                GradientDrawable nbg = new GradientDrawable();
+                nbg.setColor(conv.selected
+                        ? Theme.blend(p.primary, p.digitBg, p.night ? 0.80f : 0.88f)
+                        : p.digitBg);
+                nbg.setCornerRadius(Ui.dp(MainActivity.this, 20));
+                nbg.setStroke(Math.max(1, Ui.dp(MainActivity.this, 1)), p.outline);
+                row.setBackground(new RippleDrawable(
+                        ColorStateList.valueOf(p.ripple), nbg, null));
             });
             row.setOnLongClickListener(v -> {
                 renameConv(conv);
                 return true;
             });
-            return row;
+            return wrap;
         }
     }
 }

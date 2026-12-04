@@ -72,34 +72,30 @@ public class SettingsActivity extends Activity {
         L.apply(this, L.resolve(prefs.lang));
         p = P.obtain(this, prefs);
 
-        getWindow().setStatusBarColor(p.bg);
-        getWindow().setNavigationBarColor(p.bg);
-        if (!p.night) {
-            int flags = 0;
-            if (Build.VERSION.SDK_INT >= 23) flags |= 0x00002000;
-            if (Build.VERSION.SDK_INT >= 26) flags |= 0x00000010;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        Ui.systemBars(this, p);
 
-        final int pad = Ui.dp(this, 20);
+        final int pad = Ui.dp(this, 18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.wallpaper == 0 ? p.bg : 0x00000000);
         root.setPadding(pad, pad, pad, pad);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
-                    pad, pad + insets.getSystemWindowInsetBottom());
+            int[] bars = Ui.systemInsets(insets);
+            v.setPadding(pad, pad + bars[0], pad, pad + bars[1]);
             return insets;
         });
 
         LinearLayout header = Ui.row(this);
-        TextView back = Ui.text(this, "←", 26, p.textPrimary);
-        back.setPadding(0, 0, Ui.dp(this, 16), 0);
+        Button back = Ui.button(this, "←", p.funcBg, p.funcText, p.ripple);
+        back.setTextSize(18);
+        back.setPadding(0, 0, 0, 0);
         back.setOnClickListener(v -> finish());
-        header.addView(back);
-        TextView title = Ui.text(this, L.t("高级设置"), 24, p.textPrimary);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        header.addView(title);
+        header.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        TextView title = Ui.display(this, L.t("高级设置"), p.textPrimary);
+        title.setTextSize(26);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        titleLp.leftMargin = Ui.dp(this, 12);
+        header.addView(title, titleLp);
         root.addView(header);
 
         ScrollView sv = new ScrollView(this);
@@ -1973,6 +1969,15 @@ public class SettingsActivity extends Activity {
         s.setTextColor(p.textPrimary);
         s.setChecked(checked);
         s.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        // 系统开关默认用壁纸取色的强调色，和这里的手调主题常常撞色；直接按主题上色
+        ColorStateList track = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{p.primary, p.surfaceVar});
+        ColorStateList thumb = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{p.onPrimary, Theme.blend(p.textSecondary, p.bg, 0.45f)});
+        s.setTrackTintList(track);
+        s.setThumbTintList(thumb);
         return s;
     }
 

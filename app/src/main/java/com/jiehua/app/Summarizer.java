@@ -22,6 +22,8 @@ import java.util.Random;
 class Summarizer {
 
     private static final int MAX_ATTEMPTS = 4; // 首次请求 + 3 次重试
+    /** 一次请求最多跟随几次跳转；超过就说明地址配错了，直接报错别绕圈。 */
+    private static final int MAX_REDIRECTS = 3;
     private static final long[] RETRY_DELAYS_MS = {2000, 5000, 10000};
     private static final Random RAND = new Random();
 
@@ -31,8 +33,22 @@ class Summarizer {
      */
     static volatile boolean CANCELLED = false;
 
+    /** 正在读响应的连接。停止时直接 disconnect，不用等 120 秒读超时。 */
+    private static volatile HttpURLConnection activeConn;
+
     private static void checkCancelled() throws Exception {
         if (CANCELLED) throw new Exception("请求已取消");
+    }
+
+    /** 用户点停止时调用：真的掐断在途连接，而不是只等它自己超时。 */
+    static void cancelActive() {
+        HttpURLConnection c = activeConn;
+        if (c != null) {
+            try {
+                c.disconnect();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /** 可被「停止」打断的等待：sleep 整段会让用户干等十几秒。 */
@@ -707,6 +723,8 @@ class Summarizer {
             try {
                 return requestOnce(method, url, key, body);
             } catch (Exception e) {
+                // disconnect 之后抛的是 SocketException，别把它当网络故障去重试
+                if (CANCELLED) throw new Exception("请求已取消", e);
                 if (!isRetryable(e)) throw e;
                 last = e;
                 if (attempt >= MAX_ATTEMPTS) break;
@@ -737,35 +755,80 @@ class Summarizer {
 
     private static String requestOnce(String method, String url, String key, String body)
             throws Exception {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setRequestMethod(method);
-            conn.setConnectTimeout(20000);
-            conn.setReadTimeout(120000);
-            conn.setUseCaches(false);
-            conn.setRequestProperty("Authorization", "Bearer " + key);
-            conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "JieHua/Android");
-            // 网络切换后不复用可能已经失效的 keep-alive 连接。
-            conn.setRequestProperty("Connection", "close");
-            if (body != null) {
-                byte[] bytes = body.getBytes("UTF-8");
-                conn.setDoOutput(true);
-                conn.setFixedLengthStreamingMode(bytes.length);
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(bytes);
+        String curUrl = url;
+        String curMethod = method;
+        String curBody = body;
+
+        // 手动跟随跳转：HttpURLConnection 对 POST 不会自动跟，301/302 会把请求变成 GET，
+        // 于是服务商换域名或 http→https 时，用户只会看到一句「请求失败」。
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(curUrl).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestMethod(curMethod);
+                activeConn = conn;
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(120000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Authorization", "Bearer " + key);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "JieHua/Android");
+                // 网络切换后不复用可能已经失效的 keep-alive 连接。
+                conn.setRequestProperty("Connection", "close");
+                if (curBody != null) {
+                    byte[] bytes = curBody.getBytes("UTF-8");
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(bytes.length);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(bytes);
+                    }
                 }
+                int code = conn.getResponseCode();
+                if (isRedirect(code)) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.trim().isEmpty()) {
+                        throw new HttpException(code, "服务器要求跳转却没有给出地址", 0);
+                    }
+                    String next = new URL(new URL(curUrl), loc.trim()).toString();
+                    String lower = next.toLowerCase(Locale.ROOT);
+                    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                        throw new HttpException(code, "服务器跳转到了不支持的地址：" + next, 0);
+                    }
+                    // 不允许把 API Key 顺着明文跳转发出去
+                    if (curUrl.toLowerCase(Locale.ROOT).startsWith("https://")
+                            && lower.startsWith("http://")) {
+                        throw new HttpException(code,
+                                "服务器要求从 HTTPS 跳到明文 HTTP，已拒绝（会泄露 API Key）。", 0);
+                    }
+                    // 303 语义上必须改成 GET；301/302/307/308 保持原方法与正文，
+                    // 否则 /chat/completions 会收到一个没有 body 的 GET
+                    if (code == 303) {
+                        curMethod = "GET";
+                        curBody = null;
+                    }
+                    curUrl = next;
+                    continue;
+                }
+                InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                String resp = readAll(in);
+                if (code >= 400) {
+                    throw new HttpException(code, resp,
+                            retryAfterMs(conn.getHeaderField("Retry-After")));
+                }
+                return resp;
+            } finally {
+                if (activeConn == conn) activeConn = null;
+                if (conn != null) conn.disconnect();
             }
-            int code = conn.getResponseCode();
-            InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            String resp = readAll(in);
-            if (code >= 400) throw new HttpException(code, resp, retryAfterMs(conn.getHeaderField("Retry-After")));
-            return resp;
-        } finally {
-            if (conn != null) conn.disconnect();
         }
+        throw new HttpException(310, "跳转次数过多（超过 " + MAX_REDIRECTS + " 次），"
+                + "请检查 API 地址是否填错。", 0);
+    }
+
+    private static boolean isRedirect(int code) {
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
     }
 
     private static boolean isRetryable(Throwable e) {

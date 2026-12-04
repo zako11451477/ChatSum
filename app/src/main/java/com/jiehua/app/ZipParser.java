@@ -509,7 +509,7 @@ class ZipParser {
                     a.who = who;
                     out.add(a);
                 }
-                if (out.size() >= 200) break;
+                if (out.size() >= 300) break;
             }
         } catch (Exception ignored) {
         }
@@ -518,10 +518,10 @@ class ZipParser {
 
     /** 在一条消息里找附件名。只认明确的文件字段，避免把标题、角色名当成文件。 */
     private static void collectFiles(Object node, int depth, ArrayList<Att> out) {
-        if (node == null || depth > 4 || out.size() >= 40) return;
+        if (node == null || depth > 4 || out.size() >= 100) return;
         if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
-            for (int i = 0; i < a.length() && i < 60; i++) collectFiles(a.opt(i), depth + 1, out);
+            for (int i = 0; i < a.length() && i < 120; i++) collectFiles(a.opt(i), depth + 1, out);
             return;
         }
         if (!(node instanceof JSONObject)) return;

@@ -123,7 +123,7 @@ final class Dlg {
         GradientDrawable gd = new GradientDrawable();
         // 卡片必须不透明：启用壁纸后 digitBg 带 alpha，弹窗后面透出桌面会看不清字
         gd.setColor(0xFF000000 | (p.digitBg & 0x00FFFFFF));
-        gd.setCornerRadius(Ui.dp(c, 26));
+        gd.setCornerRadius(Ui.dp(c, 28));
         box.setBackground(gd);
         return box;
     }
@@ -133,8 +133,9 @@ final class Dlg {
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.VERTICAL);
         if (title != null && !title.trim().isEmpty()) {
-            TextView t = Ui.text(c, title, 17, p.textPrimary);
+            TextView t = Ui.text(c, title, 19, p.textPrimary);
             t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            t.setLetterSpacing(-0.01f);
             t.setLineSpacing(0, 1.25f);
             head.addView(t);
         }
@@ -166,6 +167,7 @@ final class Dlg {
         b.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
         b.setBackground(ripple(c, 0x00000000, p.ripple, 100));
         b.setClickable(true);
+        Ui.pressSpring(b);
         b.setOnClickListener(v -> {
             if (onClick != null) onClick.run();
         });

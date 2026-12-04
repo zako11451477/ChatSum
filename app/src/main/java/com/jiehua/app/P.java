@@ -10,6 +10,8 @@ class P {
     int bg, textPrimary, textSecondary;
     int digitBg, digitText, funcBg, funcText, opBg, opText;
     int primary, onPrimary, ripple;
+    /** 2.17 新增：描边、浅容器、第三色容器，用于卡片层次与渐变大卡片。 */
+    int outline, surfaceVar, primaryContainer, onPrimaryContainer, tertiaryContainer;
     boolean night;
     int wallpaper; // 0 无 / 1 壁纸一 / 2 壁纸二
 
@@ -85,6 +87,13 @@ class P {
             p.funcBg = Theme.withAlpha(p.funcBg, 0xF2);
             p.opBg = Theme.withAlpha(p.opBg, 0xF2);
         }
+
+        // 层次色：不引入新调色板，全部从现有颜色推出来，五套主题与动态取色都成立
+        p.outline = Theme.blend(p.textPrimary, p.bg, p.night ? 0.76f : 0.86f);
+        p.surfaceVar = Theme.blend(p.textPrimary, p.bg, p.night ? 0.88f : 0.95f);
+        p.primaryContainer = p.funcBg;
+        p.onPrimaryContainer = p.funcText;
+        p.tertiaryContainer = Theme.blend(p.primary, p.bg, p.night ? 0.55f : 0.82f);
         return p;
     }
 }

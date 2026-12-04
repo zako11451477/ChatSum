@@ -436,5 +436,6 @@
   "导出附件文件": "Export attachments",
   "导出时把压缩包里能找到的附件本体一并复制出来，命名为「附件-对话名-第N轮-文件名」；找不到本体的（多数导出包只有文件名）仍会在 TXT 末尾列出名称与轮次。": "Attachments found inside the ZIP are copied out as \"attachment-title-turnN-filename\". Ones whose file body is missing from the ZIP (most exports only keep the name) are still listed at the end of the TXT.",
   "压缩包里能找到的附件会一并复制到同一个文件夹。": "Attachments found in the ZIP are copied to the same folder.",
-  "这段对话里共找到 %d 个文件或图片，按发出的轮次排列；有文件本体的会一并导出到同一文件夹。": "Found %d file(s) or image(s) in this conversation, ordered by turn; those present in the ZIP are exported to the same folder."
+  "这段对话里共找到 %d 个文件或图片，按发出的轮次排列；有文件本体的会一并导出到同一文件夹。": "Found %d file(s) or image(s) in this conversation, ordered by turn; those present in the ZIP are exported to the same folder.",
+  "选择文件": "Choose file"
 }

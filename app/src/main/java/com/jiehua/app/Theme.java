@@ -131,4 +131,15 @@ class Theme {
     static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | (alpha << 24);
     }
+
+    /** 线性混色：f=0 取 a，f=1 取 b。用来从主色/文字色推出描边与容器色。 */
+    static int blend(int a, int b, float f) {
+        float t = Math.max(0f, Math.min(1f, f));
+        int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int br = (b >> 16) & 0xFF, bgc = (b >> 8) & 0xFF, bb = b & 0xFF;
+        int r = Math.round(ar + (br - ar) * t);
+        int g = Math.round(ag + (bgc - ag) * t);
+        int bl = Math.round(ab + (bb - ab) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
 }

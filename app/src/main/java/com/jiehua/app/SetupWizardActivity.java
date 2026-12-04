@@ -73,34 +73,27 @@ public class SetupWizardActivity extends Activity {
         key = prefs.key;
         model = prefs.model == null || prefs.model.isEmpty() ? Prefs.MODELS[provider] : prefs.model;
 
-        getWindow().setStatusBarColor(p.bg);
-        getWindow().setNavigationBarColor(p.bg);
-        if (!p.night) {
-            int flags = 0;
-            if (Build.VERSION.SDK_INT >= 23) flags |= 0x00002000;
-            if (Build.VERSION.SDK_INT >= 26) flags |= 0x00000010;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
+        Ui.systemBars(this, p);
 
-        int pad = Ui.dp(this, 20);
+        int pad = Ui.dp(this, 18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.bg);
         root.setPadding(pad, pad, pad, pad);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
-                    pad, pad + insets.getSystemWindowInsetBottom());
+            int[] bars = Ui.systemInsets(insets);
+            v.setPadding(pad, pad + bars[0], pad, pad + bars[1]);
             return insets;
         });
 
         // 顶部：标题 + 跳过
         LinearLayout head = Ui.row(this);
-        TextView title = Ui.text(this, L.t("开始使用"), 24, p.textPrimary);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView title = Ui.display(this, L.t("开始使用"), p.textPrimary);
+        title.setTextSize(26);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView skip = Ui.text(this, L.t("稍后设置"), 14, p.textSecondary);
-        skip.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        TextView skip = Ui.chip(this, L.t("稍后设置"), p.funcBg, p.funcText);
         skip.setOnClickListener(v -> finishWizard(false));
+        Ui.pressSpring(skip);
         head.addView(skip);
         root.addView(head);
 
