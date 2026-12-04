@@ -147,10 +147,18 @@ final class SegStore {
     private static JSONObject read(File dir) {
         File f = new File(dir, FILE);
         if (!f.exists() || f.length() == 0) return null;
-        try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            byte[] buf = new byte[(int) Math.min(raf.length(), 4L * 1024 * 1024)];
-            raf.readFully(buf);
-            return new JSONObject(new String(buf, Charset.forName("UTF-8")));
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            // 不能按固定长度截断：40 个长对话的缓存可以到几 MB，截断后解析失败会把进度全丢掉
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > 64L * 1024 * 1024) return null; // 异常大的文件直接放弃
+                bos.write(buf, 0, n);
+            }
+            return new JSONObject(new String(bos.toByteArray(), Charset.forName("UTF-8")));
         } catch (Throwable t) {
             return null;
         }
